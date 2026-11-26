@@ -29,9 +29,28 @@ def test_parse_time_and_duration():
 def test_valid_day_has_no_issues():
     days = make_day([
         {"title": "西湖", "start": "09:00", "duration": "2 小时"},
-        {"title": "灵隐寺", "start": "12:00", "duration": "2 小时"},
-    ], [{"title": "楼外楼", "start": "16:30"}])
+        {"title": "灵隐寺", "start": "14:00", "duration": "2 小时"},
+    ], [{"title": "楼外楼", "start": "12:00"}, {"title": "楼外楼", "start": "18:00"}])
     assert validate_plan(days, EVIDENCE) == []
+
+
+FAR_EVIDENCE = EVIDENCE + [{"id": "d1-p9", "items": [
+    {"name": "远餐厅", "coordinates": "121.500,31.000", "opentime": "10:00", "endtime": "21:00"}]}]
+
+
+def test_meal_far_from_activities_is_reported():
+    days = make_day([{"title": "西湖", "start": "09:00", "duration": "2 小时"}],
+                    [{"title": "远餐厅", "start": "12:00"}, {"title": "楼外楼", "start": "18:00"}])
+    issues = validate_plan(days, FAR_EVIDENCE)
+    assert any(issue["code"] == "meal_far" for issue in issues)
+
+
+def test_missing_lunch_and_dinner_are_reported():
+    days = make_day([{"title": "西湖", "start": "09:00", "duration": "2 小时"}],
+                    [{"title": "楼外楼", "start": "18:00"}])
+    codes = {issue["code"] for issue in validate_plan(days, EVIDENCE)}
+    assert "missing_lunch" in codes
+    assert "missing_dinner" not in codes
 
 
 def test_unknown_place_and_bad_time():

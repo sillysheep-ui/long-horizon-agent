@@ -39,9 +39,21 @@ def test_keeps_meal_that_does_not_overlap():
 
 
 def test_two_meals_do_not_land_on_same_slot():
-    days = [day_with([activity("11:30", "3 小时")],
-                     [meal("12:30"), meal("13:00", kind="dinner")])]
-    resolve_meal_overlaps(days)
+    first = {**meal("12:30"), "title": "午餐店"}
+    second = {**meal("18:00", kind="dinner"), "title": "晚餐店"}
+    days = [day_with([activity("12:00", "1 小时")], [first, second])]
+    assert resolve_meal_overlaps(days) == 1
     starts = [item["start"] for item in days[0]["meals"]]
-    assert len(starts) == len(set(starts))
-    assert all(start >= "14:30" for start in starts)
+    assert starts == ["13:00", "18:00"]
+
+
+def test_duplicate_restaurant_kept_once():
+    days = [day_with([], [meal("12:00"), meal("18:00")])]
+    assert resolve_meal_overlaps(days) == 1
+    assert len(days[0]["meals"]) == 1
+
+
+def test_lunch_never_moves_into_dinner_window():
+    days = [day_with([activity("11:30", "3 小时")], [meal("12:30")])]
+    assert resolve_meal_overlaps(days) == 1
+    assert "meals" not in days[0]

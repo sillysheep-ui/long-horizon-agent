@@ -95,10 +95,33 @@ def _next_free_slot(blocks: list[tuple[int, int]], preferred: int, length: int) 
     return None
 
 
-def resolve_meal_overlaps(days: list[dict[str, Any]]) -> int:
-    """把和活动撞时间的餐挪到当天空档，挪不开就删掉这一餐。
+LUNCH_WINDOW = (11 * 60, 14 * 60 + 30)
+DINNER_WINDOW = (17 * 60, 21 * 60)
 
-    这是确定性兜底：只动餐、不动活动，避免为“餐压活动”再调一次模型重排。
+
+def _meal_window(start: int) -> tuple[int, int] | None:
+    """按原时间判断是午餐还是晚餐，挪动时不能跨窗口。"""
+    if LUNCH_WINDOW[0] <= start <= LUNCH_WINDOW[1]:
+        return LUNCH_WINDOW
+    if DINNER_WINDOW[0] <= start <= DINNER_WINDOW[1]:
+        return DINNER_WINDOW
+    return None
+
+
+def _free_slot_in_window(blocks, earliest: int, latest: int, length: int) -> int | None:
+    slot = earliest
+    while slot + length <= latest:
+        if not _overlaps(slot, slot + length, blocks):
+            return slot
+        slot += 5
+    return None
+
+
+def resolve_meal_overlaps(days: list[dict[str, Any]]) -> int:
+    """把和活动撞时间的餐挪到同餐段的空档，挪不开就删掉这一餐。
+
+    午餐只能留在 11:00–14:30、晚餐只能留在 17:00–21:00，避免“午餐被挪到 18:00”
+    变成第二顿晚饭；同一天同一家店重复出现时只保留最早一餐。
     """
     changed = 0
     for day in days:
@@ -114,15 +137,26 @@ def resolve_meal_overlaps(days: list[dict[str, Any]]) -> int:
             start = _minutes_of(str(activity.get("start") or ""))
             blocks.append((start, start + _duration_minutes(activity.get("duration"))))
         kept = []
+        seen: set[str] = set()
         for meal in meals:
             if not isinstance(meal, dict):
                 continue
+            title = str(meal.get("title") or "")
+            if title and title in seen:
+                changed += 1
+                continue
+            if title:
+                seen.add(title)
             start = _minutes_of(str(meal.get("start") or ""))
             length = _duration_minutes(meal.get("duration")) or MEAL_SLOT_MINUTES
             if not _overlaps(start, start + length, blocks):
                 kept.append(meal)
                 continue
-            slot = _next_free_slot(blocks, start, length)
+            window = _meal_window(start)
+            if window is None:
+                kept.append(meal)
+                continue
+            slot = _free_slot_in_window(blocks, max(start, window[0]), window[1], length)
             if slot is None:
                 changed += 1
                 continue

@@ -131,8 +131,24 @@ def validate_plan(days: Any, evidence: list[dict[str, Any]],
                                               "上一项 %s 结束后只留了 %d 分钟，估算需要 %d 分钟" % (
                                                   previous[2].get("title"), gap, need)))
             previous = (start, end, item)
-        if not any(item.get("_kind") == "meal" for item in entries) and constraints.get("day_span") != "half":
-            issues.append(_detail("missing_meal", number, "", "一整天没有安排任何餐食"))
+        if constraints.get("day_span") != "half":
+            meals = [item for item in entries if item.get("_kind") == "meal"]
+            if not meals:
+                issues.append(_detail("missing_meal", number, "", "一整天没有安排任何餐食"))
+            else:
+                starts = [parse_time(item.get("start")) for item in meals]
+                if not any(start is not None and 11 * 60 <= start <= 14 * 60 + 30 for start in starts):
+                    issues.append(_detail("missing_lunch", number, "", "没有 11:00–14:30 的午餐"))
+                if not any(start is not None and 17 * 60 <= start <= 20 * 60 + 30 for start in starts):
+                    issues.append(_detail("missing_dinner", number, "", "没有 17:00–20:30 的晚餐"))
+                activities = [item for item in entries if item.get("_kind") == "activity"]
+                for meal in meals:
+                    meal_coord = coord_of(meal)
+                    distances = [haversine_km(meal_coord, coord_of(activity)) for activity in activities
+                                 if coord_of(activity)]
+                    if meal_coord and distances and min(distances) > 15:
+                        issues.append(_detail("meal_far", number, str(meal.get("title") or ""),
+                                              "离当天最近活动约 %.1f 公里" % min(distances)))
     return issues
 
 
