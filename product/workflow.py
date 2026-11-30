@@ -26,7 +26,6 @@ from product.memory_notes import (
 )
 from product.model_gateway import ModelGateway, call_info, parse_json
 from product.pace import count_bounds, detect_pace, requested_count
-from product.plan_rules import validate_plan
 from product.plancheck import check_day_plan
 from product.planner import (
     PLANNER_SYSTEM_PROMPT,
@@ -86,6 +85,7 @@ from product.trace import (
     _tool_spans,
 )
 from product.transit import add_transfers
+from product.validator import validate_runtime
 
 
 def _rule_violations(issues: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -597,7 +597,7 @@ class AgentWorkflow:
             cleaned_days = fallback_days()
         meal_fixes = resolve_meal_overlaps(cleaned_days)
 
-        rule_issues = validate_plan(cleaned_days, good, constraints) if not answer_failed else []
+        rule_issues = validate_runtime(cleaned_days, good, constraints) if not answer_failed else []
         critique = {"score": None, "verdict": "skipped", "issues": [], "source": "skipped"}
         if not answer_failed:
             critique = await review_itinerary(self.model, cleaned_days, constraints, calls)
@@ -632,7 +632,7 @@ class AgentWorkflow:
                     rules_after = []
                     after = violations
                 else:
-                    rules_after = validate_plan(cand_days, good, constraints)
+                    rules_after = validate_runtime(cand_days, good, constraints)
                     after = check_day_plan(cand_days, constraints)["violations"] \
                         + _rule_violations(rules_after)
                 after_repairable = [item for item in after if item.get("kind") not in advisory]
