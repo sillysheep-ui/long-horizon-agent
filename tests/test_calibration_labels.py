@@ -9,4 +9,5 @@ def test_proxy_labels_are_marked_and_complete():
     assert len(rows) == 50
     assert len({row["id"] for row in rows}) == 50
     assert all(row["annotator"] == "proxy:deepseek-chat" for row in rows)
-    assert all(1 <= int(row["human_score"]) <= 5 for row in rows)
+    assert all(0.0 <= float(row["proxy_rubric"]) <= 1.0 for row in rows)
+    assert all(row["proxy_fabrication"] in {"True", "False"} for row in rows)
