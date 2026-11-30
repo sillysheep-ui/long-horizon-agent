@@ -65,6 +65,12 @@ python3 scripts/proxy_rubric.py \
 - 单条 deliverable 不应依赖裁判分，改为“硬检查全过 + 无编造（需仲裁）”；
 - 下一步优先级：把 `b1/b2` 的判据写死（什么算“未核实”、什么算“编造”），再用双人标注定阈值。
 
+## 已落地（v3）
+
+- `evaluation/scoring.py::is_deliverable`：硬检查全过 + 裁判未标编造；`rubric is None` 记“未判”；
+- `evaluation/fabrication_rules.py`：代码找“未标未核实”的价格/营业时间/班次，报告里给 `fabrication_hint`；
+- `evaluation/product_judge.py`：`b1/b2` 判据写进提示词（“约/左右”不算未核实；标了未核实不算编造）。
+
 ## 下一步（换成真人）
 
 1. 用 `results/calibration/20261126-50/review/annotation_sheet.md`（盲标、不含裁判分）找 2 位真人独立打 1–5 分；

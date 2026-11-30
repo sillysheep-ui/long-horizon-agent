@@ -6,7 +6,7 @@
 
 from typing import Any
 
-SCORE_VERSION = "v2"
+SCORE_VERSION = "v3"
 
 # 门槛检查：失败不直接判 0，但会封顶综合分（signal 口径）。
 GATE_CHECKS = frozenset({"complete", "day_count", "evidence_ok", "unique_titles"})
@@ -53,10 +53,16 @@ def combined_score_v2(checks: dict[str, bool], rubric: Any, fabrication: bool = 
     return round(max(0.0, min(1.0, score)), 3)
 
 
-def is_deliverable(record: dict[str, Any], rubric_min: float = 0.7) -> bool:
-    """可交付：全部硬检查过、rubric 达标、无编造。"""
+def is_deliverable(record: dict[str, Any]) -> bool | None:
+    """可交付（v3）：全部硬检查过且裁判未标编造。
+
+    rubric 不参与判定——校准发现单条 rubric 基本是噪声。
+    裁判没跑时返回 None（未判），不能当成“不可交付”。
+    """
     checks = record.get("checks") or {}
     judge = record.get("judge") or {}
-    rubric = judge.get("rubric")
-    return bool(checks) and all(checks.values()) and rubric is not None and rubric >= rubric_min \
-        and not judge.get("fabrication")
+    if not checks or not all(checks.values()):
+        return False
+    if judge.get("rubric") is None:
+        return None
+    return not judge.get("fabrication")

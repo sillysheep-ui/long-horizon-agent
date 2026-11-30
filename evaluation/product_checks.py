@@ -124,11 +124,9 @@ def summarize(records: list[dict[str, Any]]) -> dict[str, Any]:
     rubrics = [(r.get("judge") or {}).get("rubric") for r in records]
     rubrics = [float(value) for value in rubrics if value is not None]
     scores = [r["score"] for r in records if r.get("score") is not None]
-    deliverable = sum(1 for r in records
-                      if r.get("score") is not None
-                      and all(r["checks"].values())
-                      and (r.get("judge") or {}).get("rubric", 0) >= 0.7
-                      and not (r.get("judge") or {}).get("fabrication")) if scores else None
+    verdicts = [scoring.is_deliverable(record) for record in records]
+    deliverable = sum(1 for verdict in verdicts if verdict is True)
+    unjudged = sum(1 for verdict in verdicts if verdict is None)
     micro = (sum(sum(1 for value in r["checks"].values() if value) / max(1, len(r["checks"]))
                  for r in records) / total) if total else None
     return {
@@ -148,6 +146,8 @@ def summarize(records: list[dict[str, Any]]) -> dict[str, Any]:
         "rubric_mean": round(sum(rubrics) / len(rubrics), 3) if rubrics else None,
         "score_mean": round(sum(scores) / len(scores), 3) if scores else None,
         "deliverable": deliverable,
+        "unjudged": unjudged,
+        "fabrication_hint": sum(1 for record in records if record.get("fabrication_hint")),
         "signal_hard_mean": round(sum(signal_pass_rate(r["checks"]) or 0 for r in records) / total, 3) if total else None,
         "gates_passed": sum(1 for r in records if all(r["checks"].get(g, True) for g in GATE_CHECKS)),
         "score_signal_mean": round(sum(r["score_signal"] for r in records if r.get("score_signal") is not None)

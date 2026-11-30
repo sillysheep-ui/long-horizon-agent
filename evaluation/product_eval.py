@@ -20,6 +20,7 @@ from openai import AsyncOpenAI
 
 from evaluation import data_quality, eval_records, registry, scoring
 from evaluation.contract import CheckRecord, SuiteReport, dataset_version
+from evaluation.fabrication_rules import itinerary_claims
 from evaluation.metrics import pass_metrics
 from evaluation.metrics import summarize as summarize_metrics
 from evaluation.product_checks import CONSTRAINT_SET, check_details, summarize
@@ -84,6 +85,7 @@ async def run_case(workflow: AgentWorkflow, store: Store, case: dict[str, Any]) 
         return {"id": case["id"], "query": case["query"], "status": result.get("status"),
                 "pool": case.get("pool", "unknown"), "result": _compact(result),
                 "raw": result, "checks": checks, "check_details": details,
+                "fabrication_hint": itinerary_claims(result),
                 "trajectory": trajectory, "elapsed": elapsed}
     except Exception as error:
         return {"id": case["id"], "query": case["query"], "pool": case.get("pool", "unknown"),
@@ -115,6 +117,7 @@ async def grade_record(record: dict[str, Any], args: argparse.Namespace,
     record["check_details"] = details
     record["status"] = raw.get("status") or record.get("status")
     record["pool"] = case.get("pool", record.get("pool", "unknown"))
+    record["fabrication_hint"] = itinerary_claims(raw)
     if not args.skip_judge and case.get("expect") != "needs_clarification":
         record["judge"] = await judge_itinerary(client, judge_model, case, _compact(raw))
         if args.judge2_model:
@@ -184,7 +187,8 @@ def write_report(target: Path, profile: str, summary: dict[str, Any], records: l
              f"- rubric 均分：{summary['rubric_mean']}（0–1，10 条清单）",
              f"- 综合分均值：{summary['score_mean']}（0.6×硬检查 + 0.4×rubric − 编造扣分）",
              f"- 信号分均值：{summary['score_signal_mean']}（门槛检查不计分，失败直接封顶 0.2）",
-             f"- 可交付：{summary['deliverable']}/{summary['cases']}",
+             f"- 可交付：{summary['deliverable']}/{summary['cases']}（未判 {summary.get('unjudged', 0)}）",
+             f"- 编造提示：{summary.get('fabrication_hint', 0)} 条（代码检测到未标“未核实”的具体数字，供仲裁）",
              f"- 平均耗时：{summary['latency_mean']}s",
              f"- 分段耗时：{_stage_line(summary.get('stage_latency_mean'))}",
              f"- 打分口径：{summary.get('score_version', 'v1')}（evaluation/scoring.py）",
@@ -227,8 +231,14 @@ def write_report(target: Path, profile: str, summary: dict[str, Any], records: l
         rubric = judge_info.get("rubric")
         score = record.get("score")
         hard_ok = all(record["checks"].values()) if record["checks"] else False
-        verdict = "可交付" if (hard_ok and rubric is not None and rubric >= 0.7 and not judge_info.get("fabrication")) \
-            else ("待改进" if rubric is not None else "待人工")
+        if not hard_ok:
+            verdict = "待改进"
+        elif rubric is None:
+            verdict = "未判"
+        elif judge_info.get("fabrication"):
+            verdict = "待改进（编造）"
+        else:
+            verdict = "可交付"
         lines.append(f"| {record['id']} | {record.get('status') or record.get('error', '错误')[:20]} | "
                      f"{record['elapsed']}s | {failed} | {rubric} | {score} | {verdict} |")
     stage_failed: dict[str, list[str]] = {}

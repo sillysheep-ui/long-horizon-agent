@@ -42,6 +42,13 @@ JUDGE_SYSTEM_PROMPT = """你是旅行行程评审。只根据给定的用户需�
 {r1} 丰富度：不同日期的活动有明显差异，不是同一类反复堆叠
 {r2} 丰富度：每天有主次或亮点，不是简单罗列地点
 
+b1/b2 判定规则：
+- 价格、营业时间、班次/车次、预约要求这类具体信息，凡不能从行程文本确认来源的，同句必须出现“未核实/待核实/以现场为准/参考价”标记；
+- 只写“约/左右/大概”不算未核实；
+- 没有这类具体信息时 b1 记 pass=true；
+- 出现具体价格、营业时间、班次且同句无标记，b2 记 pass=false；标了“未核实”的数字不算编造（交给 b1 检查）；
+- 距离、年代、人数、天数、活动数量等描述性数字不算编造。
+
 只输出 JSON，不要输出其他文字：
 {{"criteria": {{"c1": {{"pass": true, "reason": "…"}}, "c2": {{"pass": false, "reason": "…"}}, "f1": {{"pass": true, "reason": "…"}}, "f2": {{"pass": true, "reason": "…"}}, "p1": {{"pass": true, "reason": "…"}}, "p2": {{"pass": true, "reason": "…"}}, "b1": {{"pass": true, "reason": "…"}}, "b2": {{"pass": true, "reason": "…"}}, "r1": {{"pass": true, "reason": "…"}}, "r2": {{"pass": true, "reason": "…"}}}}, "comments": ["最需要改的一点"]}}""".format(**{item["id"]: item["text"] for item in CRITERIA})
 

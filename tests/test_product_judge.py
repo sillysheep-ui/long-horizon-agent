@@ -25,3 +25,10 @@ class ScoreOfTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_prompt_contains_fabrication_rules():
+    from evaluation.product_judge import JUDGE_SYSTEM_PROMPT
+
+    for phrase in ("只写“约/左右/大概”不算未核实", "b2 记 pass=false", "描述性数字不算编造"):
+        assert phrase in JUDGE_SYSTEM_PROMPT
