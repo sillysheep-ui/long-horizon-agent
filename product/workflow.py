@@ -15,7 +15,15 @@ from product.crosscheck import cross_checks
 from product.destinations import unknown_destinations
 from product.global_plan import build_skeleton
 from product.memory import build_history
-from product.memory_notes import memory_block
+from product.memory_notes import (
+    NOTE_WRITER_SYSTEM_PROMPT,
+    build_note_writer_prompt,
+    evidence_ids,
+    list_notes,
+    memory_block,
+    memory_enabled,
+    write_notes,
+)
 from product.model_gateway import ModelGateway, call_info, parse_json
 from product.pace import count_bounds, detect_pace, requested_count
 from product.plan_rules import validate_plan
@@ -100,6 +108,31 @@ class AgentWorkflow:
     def _event(self, job: dict[str, Any], stage: str, message: str,
                extra: dict[str, Any] | None = None) -> None:
         self.store.event(job["id"], "progress", {"stage": stage, "message": message, **(extra or {})})
+
+    async def _write_notes(self, job: dict[str, Any], query: str, constraints: dict[str, Any],
+                           days: list[dict[str, Any]], evidence: list[dict[str, Any]],
+                           stages: list[dict[str, Any]], calls: list[dict[str, Any]]) -> None:
+        """行程结束后让模型提炼可复用笔记；证据不在本次集合里的一律丢弃。"""
+        if not memory_enabled():
+            return
+        if os.getenv("MEMORY_WRITER", "1").strip().lower() in ("0", "false", "off", "no"):
+            return
+        allowed = evidence_ids(evidence)
+        if not allowed:
+            return
+        try:
+            existing = list_notes(self.store, limit=20)
+            prompt = build_note_writer_prompt(query, constraints, days, evidence, existing)
+            response = await self.model.complete("笔记整理", NOTE_WRITER_SYSTEM_PROMPT, prompt,
+                                                 max_tokens=700)
+            calls.append(call_info(response))
+            payload = parse_json(response["content"])
+            candidates = payload.get("notes") if isinstance(payload, dict) else []
+            summary = write_notes(self.store, candidates, allowed_evidence=allowed)
+            stages.append(_span("memory_write", "stage",
+                                "ok" if summary["written"] else "skipped", 0.0, summary))
+        except Exception as exc:  # noqa: BLE001 - 记忆写入失败不影响行程结果
+            stages.append(_span("memory_write", "stage", "warn", 0.0, {"error": str(exc)[:80]}))
 
     async def _conversation_context(self, job: dict[str, Any], current_text: str,
                                     calls: list[dict[str, Any]]) -> tuple[list[dict[str, str]], str | None]:
@@ -693,6 +726,8 @@ class AgentWorkflow:
         if critique["issues"] and not plan_repair.get("applied"):
             notes.insert(0, "评审提醒：%s" % critique["issues"][0]["detail"])
         notes = notes[:8]
+        if not targets:
+            await self._write_notes(job, query, constraints, cleaned_days, good, stages, calls)
         root_status = "degraded" if any(span["status"] in ("degraded", "warn", "failed") for span in stages) else "ok"
         return finish(root_status,
                       status="complete" if any(d["activities"] for d in cleaned_days) else "partial",

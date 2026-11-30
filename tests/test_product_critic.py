@@ -95,7 +95,7 @@ class CritiqueModel:
                            "issues": [{"day": 1, "kind": "too_tight", "detail": "两个活动之间没留休息"}]}
             else:
                 content = {"score": 9, "verdict": "accept", "issues": []}
-        else:
+        elif role == "回答 Agent":
             self.answer_calls += 1
             payload = json.loads(user)
             name = payload["evidence"][0]["items"][0]["name"]
@@ -104,6 +104,8 @@ class CritiqueModel:
                 "activities": [{"title": name, "display_title": name, "start": "09:30",
                                 "duration": "2 小时", "description": "走一段", "transport": "地铁",
                                 "cost": "未核实", "evidence_id": payload["evidence"][0]["id"]}]}]}
+        else:
+            content = {"notes": []}
         return {"role": role, "provider": "fake", "model": "fake",
                 "content": json.dumps(content, ensure_ascii=False)}
 

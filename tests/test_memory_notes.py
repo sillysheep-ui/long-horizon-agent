@@ -97,3 +97,47 @@ def test_search_memory_merges_sources(store):
     assert result["wiki"]["杭州"]
     assert len(result["notes"]) == 1
     assert result["transcripts"]
+
+
+def test_write_notes_filters_unknown_evidence_and_scope(store):
+    summary = memory_notes.write_notes(store, [
+        {"scope": "city", "key": "杭州", "value": "灵隐寺周一闭馆", "kind": "lesson",
+         "evidence_id": "e1"},
+        {"scope": "city", "key": "杭州", "value": "坏证据", "kind": "lesson", "evidence_id": "nope"},
+        {"scope": "user", "key": "pace", "value": "relaxed", "kind": "preference",
+         "evidence_id": "e1"},
+    ], allowed_evidence={"e1"})
+    assert summary["written"] == 1
+    assert any("证据不存在" in item for item in summary["skipped"])
+    assert any("scope" in item for item in summary["skipped"])
+
+
+def test_write_notes_skips_duplicates(store):
+    candidate = [{"scope": "city", "key": "杭州", "value": "西湖早去", "kind": "lesson",
+                  "evidence_id": "e1"}]
+    first = memory_notes.write_notes(store, candidate, allowed_evidence={"e1"})
+    second = memory_notes.write_notes(store, candidate, allowed_evidence={"e1"})
+    assert first["written"] == 1
+    assert second["written"] == 0
+    assert "重复" in second["skipped"]
+
+
+def test_workflow_note_writer_writes_notes(store):
+    import asyncio
+
+    from product.workflow import AgentWorkflow
+
+    class StubModel:
+        async def complete(self, *args, **kwargs):
+            return {"content": '{"notes":[{"scope":"city","key":"成都","value":"'
+                              '玉林四巷傍晚人多","kind":"lesson","evidence_id":"e1"}]}'}
+
+    workflow = AgentWorkflow(store, model=StubModel())
+    stages, calls = [], []
+    days = [{"day": 1, "activities": [{"title": "玉林四巷", "start": "17:00"}]}]
+    evidence = [{"evidence_id": "e1", "name": "玉林四巷", "city": "成都"}]
+    asyncio.run(workflow._write_notes({}, "成都两天", {"destinations": ["成都"]},
+                                      days, evidence, stages, calls))
+    assert stages and stages[0]["name"] == "memory_write"
+    assert stages[0]["attributes"]["written"] == 1
+    assert memory_notes.list_notes(store, scope="city")

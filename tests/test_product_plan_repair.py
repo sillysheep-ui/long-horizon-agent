@@ -36,7 +36,7 @@ class RepairModel:
             content = {"days": [{"day": 1, "city": "杭州", "poi_queries": ["西湖", "灵隐寺"]}]}
         elif role == "行程评审":
             content = {"score": 8, "verdict": "accept", "issues": []}
-        else:
+        elif role == "回答 Agent":
             self.answer_calls += 1
             payload = json.loads(user)
             names = [item["items"][0]["name"] for item in payload["evidence"]]
@@ -52,6 +52,8 @@ class RepairModel:
                                 "cost": "未核实", "evidence_id": item["id"]}
                                for name, start, item in zip(names, starts, payload["evidence"], strict=False)],
             }]}
+        else:
+            content = {"notes": []}
         return {"role": role, "provider": "fake", "model": "fake", "content": json.dumps(content, ensure_ascii=False)}
 
 

@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import sqlite3
@@ -21,6 +22,16 @@ INDEX_PATH = MEMORY_DIR / "MEMORY.md"
 DEFAULT_BUDGET = 1500
 NOTE_MAX_CHARS = 120
 CAVEAT = "记忆可能过时；与本次明确要求或工具证据冲突时，以本次为准。"
+
+NOTE_WRITER_SYSTEM_PROMPT = """你是行程复盘助手。根据本次已完成的行程、证据和用户需求，提炼最多 5 条以后可复用的笔记。
+规则：
+- 只写可复用的信息：城市经验、地点教训、行程模板；不写一次性安排、天气或未核实的价格。
+- 每条必须带 evidence_id，只能从给定证据 id 里选。
+- scope 只能是 city（key=城市名）、place（key=地点名）、trip（key=行程主题）。
+- value 不超过 120 字，写事实加建议，不写“很好/一般”这类空评价。
+- 没有值得记的就返回 {"notes": []}。
+只返回 JSON：{"notes":[{"scope":"city","key":"杭州","value":"...","kind":"lesson","evidence_id":"e1","importance":5}]}
+"""
 SCOPES = ("user", "city", "place", "trip")
 KINDS = ("preference", "constraint", "lesson", "plan", "fact")
 
@@ -359,3 +370,115 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def _default_expiry(scope: str) -> str | None:
+    from datetime import timedelta
+
+    days = {"city": 180, "place": 180, "trip": 90}.get(scope)
+    if not days:
+        return None
+    return (datetime.now(UTC) + timedelta(days=days)).isoformat()
+
+
+def _note_exists(store: Any, scope: str, key: str, value: str) -> bool:
+    with _connect(store) as db:
+        row = db.execute(
+            "SELECT 1 FROM memory_notes WHERE scope=? AND key=? AND value=? AND status='confirmed' LIMIT 1",
+            (scope, key, value)).fetchone()
+    return row is not None
+
+
+def evidence_ids(evidence: list[dict[str, Any]]) -> set[str]:
+    """证据组的 id 集合；兼容 evidence_id 字段。"""
+    ids: set[str] = set()
+    for item in evidence or []:
+        if not isinstance(item, dict):
+            continue
+        ident = item.get("id") or item.get("evidence_id")
+        if ident:
+            ids.add(str(ident))
+    return ids
+
+
+def build_note_writer_prompt(query: str, constraints: dict[str, Any], days: list[dict[str, Any]],
+                             evidence: list[dict[str, Any]], existing: list[dict[str, Any]],
+                             *, limit: int = 5) -> str:
+    """给 note_writer 的输入：需求、行程、可用证据、已有笔记。"""
+    lines = [f"需求：{_clean(query, 300)}"]
+    keep = {key: constraints.get(key) for key in
+            ("destinations", "days", "people", "pace", "companions", "preferences") if constraints.get(key)}
+    lines.append("条件：" + _clean(json.dumps(keep, ensure_ascii=False), 400))
+    for day in days[:10]:
+        titles = []
+        for item in (day.get("activities") or [])[:6]:
+            title = _clean(item.get("title"), 40)
+            if title:
+                titles.append(f"{title} {_clean(item.get('start'), 5)}".strip())
+        if titles:
+            lines.append(f"第{day.get('day')}天：" + "；".join(titles))
+    evidence_items = [item for item in evidence if isinstance(item, dict)][:20]
+    if evidence_items:
+        lines.append("可用证据：")
+        for item in evidence_items:
+            ident = item.get("id") or item.get("evidence_id")
+            names = "、".join(_clean(entry.get("name"), 20)
+                             for entry in (item.get("items") or [])[:6] if isinstance(entry, dict))
+            lines.append(f"- {ident}（{_clean(item.get('city'), 10)}）: {names or _clean(item.get('name'), 30)}")
+    if existing:
+        lines.append("已有笔记（避免重复）：")
+        for note in existing[:10]:
+            lines.append(f"- [{note['scope']}/{note['key']}] {_clean(note['value'], 60)}")
+    lines.append(f"最多输出 {limit} 条，没有就返回空列表。")
+    return "\n".join(lines)
+
+
+def write_notes(store: Any, candidates: Any, *, allowed_evidence: set[str],
+                source: str = "trip", limit: int = 5) -> dict[str, Any]:
+    """校验并写入 note_writer 的候选笔记；证据不在给定集合里的一律丢弃。"""
+    written: list[int] = []
+    skipped: list[str] = []
+    per_key: dict[tuple[str, str], int] = {}
+    if not isinstance(candidates, list):
+        return {"written": 0, "skipped": ["notes 不是列表"], "note_ids": []}
+    for item in candidates[: int(limit)]:
+        if not isinstance(item, dict):
+            skipped.append("条目不是对象")
+            continue
+        scope = str(item.get("scope") or "").strip()
+        kind = str(item.get("kind") or "lesson").strip()
+        if kind == "template":
+            kind = "plan"
+        evidence_id = str(item.get("evidence_id") or "").strip()
+        key, value = _clean(item.get("key"), 60), _clean(item.get("value"), NOTE_MAX_CHARS)
+        if scope not in ("city", "place", "trip"):
+            skipped.append(f"scope 不允许：{scope}")
+            continue
+        if kind not in KINDS:
+            skipped.append(f"kind 不允许：{kind}")
+            continue
+        if evidence_id not in allowed_evidence:
+            skipped.append(f"证据不存在：{evidence_id}")
+            continue
+        if not key or not value:
+            skipped.append("key/value 为空")
+            continue
+        if per_key.get((scope, key), 0) >= 2:
+            skipped.append("同一 key 的笔记过多")
+            continue
+        if _note_exists(store, scope, key, value):
+            skipped.append("重复")
+            continue
+        try:
+            note = add_note(
+                store, scope=scope, key=key, value=value, kind=kind,
+                evidence_kind=source, evidence_id=evidence_id,
+                confidence=float(item.get("confidence") or 0.8),
+                importance=max(1, min(9, int(item.get("importance") or 5))),
+                expires_at=_default_expiry(scope))
+        except (ValueError, TypeError) as exc:
+            skipped.append(str(exc)[:60])
+            continue
+        per_key[(scope, key)] = per_key.get((scope, key), 0) + 1
+        written.append(int(note["id"]))
+    return {"written": len(written), "skipped": skipped[:6], "note_ids": written}
