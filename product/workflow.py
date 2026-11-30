@@ -15,6 +15,7 @@ from product.crosscheck import cross_checks
 from product.destinations import unknown_destinations
 from product.global_plan import build_skeleton
 from product.memory import build_history
+from product.memory_notes import memory_block
 from product.model_gateway import ModelGateway, call_info, parse_json
 from product.pace import count_bounds, detect_pace, requested_count
 from product.plan_rules import validate_plan
@@ -330,8 +331,16 @@ class AgentWorkflow:
                                 {**intake_attributes, "days": days_count, "decision": "proceed"}))
 
         self._event(job, "planning", "正在拆解每日行程和查询任务")
+        memory_text, memory_stats = "", {}
+        try:
+            memory_text, memory_stats = memory_block(self.store, constraints, query)
+        except Exception:  # noqa: BLE001 - 记忆读取失败不影响主流程
+            memory_text, memory_stats = "", {}
+        if memory_text:
+            stages.append(_span("memory", "stage", "ok", 0.0, memory_stats))
+        planning_system = PLANNER_SYSTEM_PROMPT + (("\n\n" + memory_text) if memory_text else "")
         planning_started = time.monotonic()
-        plan_response = await self.model.complete("规划 Agent", PLANNER_SYSTEM_PROMPT,
+        plan_response = await self.model.complete("规划 Agent", planning_system,
             build_planner_prompt(
                 query, constraints, prior.get("plan"),
                 {"days": targets, "instruction": revision_text} if targets else None),
@@ -343,7 +352,7 @@ class AgentWorkflow:
             previous_plan = prior["plan"]
             if all(queries_for_day(plan, day) == queries_for_day(previous_plan, day) for day in targets):
                 self._event(job, "planning", "修改意见没有被规划体现，正在重试")
-                retry_response = await self.model.complete("规划 Agent", PLANNER_SYSTEM_PROMPT,
+                retry_response = await self.model.complete("规划 Agent", planning_system,
                     build_planner_prompt(query, constraints, previous_plan,
                                          {"days": targets, "instruction": revision_text,
                                           "note": "上一次的查询词与原方案相同，请换用不同的地点关键词以体现修改意见"}),
@@ -458,6 +467,13 @@ class AgentWorkflow:
         answer_system = build_answer_system(
             pace, targets, (constraints.get("revision_requirements") or None),
             (constraints.get("revision_requirement_days") or None))
+        try:
+            preference_text, _ = memory_block(self.store, constraints, "", budget=400,
+                                              include_wiki=False, include_transcripts=False)
+        except Exception:  # noqa: BLE001 - 记忆读取失败不影响主流程
+            preference_text = ""
+        if preference_text:
+            answer_system = answer_system + "\n\n" + preference_text
         try:
             answer_payload = {"query": query, "constraints": constraints, "plan": plan, "evidence": good}
             if targets:

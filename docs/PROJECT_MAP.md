@@ -16,8 +16,9 @@ long-horizon-agent
 │   │                 排期默认由模型决定（PLAN_MODE=model），代码只做规则校验；legacy 为代码排期回退
 │   ├─ intent.py     新行程 / 改行程 / 提问 / 闲聊
 │   ├─ schemas.py    三阶段模型输出的 JSON 结构契约（Pydantic 归一 + trace 告警）
-│   ├─ store.py      SQLite：会话、行程版本、任务、偏好
+│   ├─ store.py      SQLite：会话、行程版本、任务、偏好、记忆笔记与 FTS 索引
 │   ├─ memory.py     会话摘要、长期偏好
+│   ├─ memory_notes.py  P1 记忆：历史对话检索、笔记、wiki 与注入块
 │   └─ constraints/  规则手册（评测与运行时共用）
 ├─ web/src/          React 单页：对话 + 行程 + 证据
 ├─ evaluation/       质检：四套 suite + 联合报告

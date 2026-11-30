@@ -72,7 +72,41 @@ class Store:
                     prev_value TEXT, expires_at TEXT, status TEXT NOT NULL DEFAULT 'confirmed',
                     asked_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS memory_notes (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    scope TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL,
+                    kind TEXT NOT NULL, confidence REAL NOT NULL DEFAULT 0.8,
+                    importance INTEGER NOT NULL DEFAULT 5, status TEXT NOT NULL DEFAULT 'confirmed',
+                    evidence_kind TEXT NOT NULL, evidence_id TEXT NOT NULL,
+                    prev_value TEXT, expires_at TEXT,
+                    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS memory_notes_scope
+                    ON memory_notes(scope, key, status);
             """)
+            self.fts_enabled = False
+            try:
+                db.executescript("""
+                    CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
+                        content, message_id UNINDEXED, conversation_id UNINDEXED,
+                        tokenize='trigram');
+                    CREATE TRIGGER IF NOT EXISTS messages_fts_insert AFTER INSERT ON messages BEGIN
+                        INSERT INTO memory_fts(rowid, content, message_id, conversation_id)
+                        VALUES (new.id, new.content, new.id, new.conversation_id);
+                    END;
+                    CREATE TRIGGER IF NOT EXISTS messages_fts_delete AFTER DELETE ON messages BEGIN
+                        DELETE FROM memory_fts WHERE rowid = old.id;
+                    END;
+                    CREATE TRIGGER IF NOT EXISTS messages_fts_update AFTER UPDATE OF content ON messages BEGIN
+                        UPDATE memory_fts SET content = new.content WHERE rowid = new.id;
+                    END;
+                """)
+                db.execute("INSERT INTO memory_fts(rowid, content, message_id, conversation_id) "
+                           "SELECT id, content, id, conversation_id FROM messages "
+                           "WHERE id NOT IN (SELECT rowid FROM memory_fts)")
+                self.fts_enabled = True
+            except sqlite3.OperationalError:
+                self.fts_enabled = False
             columns = {row["name"] for row in db.execute("PRAGMA table_info(trips)")}
             if "conversation_id" not in columns:
                 db.execute("ALTER TABLE trips ADD COLUMN conversation_id TEXT")
