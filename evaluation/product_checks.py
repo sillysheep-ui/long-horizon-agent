@@ -3,19 +3,23 @@
 规则定义在 `product/constraints/sets/v1.json`，这里只负责把结果转成报告用的字典。
 这一层对应 TravelPlanner（arXiv:2402.01622）里的 constraint pass rate：
 能程序化验证的约束就不交给模型判，既省钱，也能直接当 RL 的 dense reward。
+
+打分口径统一由 `evaluation/scoring.py` 提供，这里只做兼容性导出。
 """
 
 from typing import Any
 
+from evaluation import scoring
 from product.constraints.engine import build_view, evaluate
 from product.constraints.spec import load_set
 
-
-def hard_pass_rate(checks: dict[str, bool]) -> float:
-    """确定性检查的通过比例，供打分与 RL 奖励使用。"""
-    if not checks:
-        return 0.0
-    return sum(1 for value in checks.values() if value) / len(checks)
+GATE_CHECKS = scoring.GATE_CHECKS
+SCORE_VERSION = scoring.SCORE_VERSION
+combined_score = scoring.combined_score
+combined_score_v2 = scoring.combined_score_v2
+hard_pass_rate = scoring.hard_pass_rate
+signal_checks = scoring.signal_checks
+signal_pass_rate = scoring.signal_pass_rate
 
 
 CONSTRAINT_SET = load_set()
@@ -90,43 +94,6 @@ def check_details(case: dict[str, Any], result: dict[str, Any]) -> dict[str, dic
             "detail": finding.detail,
         }
     return details
-
-
-GATE_CHECKS = frozenset({"complete", "day_count", "evidence_ok", "unique_titles"})
-
-
-def signal_checks(checks: dict[str, bool]) -> dict[str, bool]:
-    """去掉门槛检查后剩下的信号检查。"""
-    return {name: value for name, value in checks.items() if name not in GATE_CHECKS}
-
-
-def signal_pass_rate(checks: dict[str, bool]) -> float | None:
-    """信号检查的通过比例；没有信号检查时返回 None。"""
-    values = list(signal_checks(checks).values())
-    if not values:
-        return None
-    return sum(1 for value in values if value) / len(values)
-
-
-def combined_score_v2(checks: dict[str, bool], rubric: Any, fabrication: bool = False) -> Any:
-    """信号分：门槛只做封顶，分数由信号检查与 rubric 决定。"""
-    if rubric is None:
-        return None
-    rate = signal_pass_rate(checks)
-    if rate is None:
-        return None
-    score = 0.6 * rate + 0.4 * float(rubric) - (0.2 if fabrication else 0.0)
-    if not all(checks.get(gate, True) for gate in GATE_CHECKS):
-        score = min(score, 0.2)
-    return round(max(0.0, min(1.0, score)), 3)
-
-
-def combined_score(checks: dict[str, bool], rubric: Any, fabrication: bool = False) -> Any:
-    """0–1 综合分：硬约束 60% + rubric 40%，编造再扣 0.2。"""
-    if rubric is None:
-        return None
-    score = 0.6 * hard_pass_rate(checks) + 0.4 * float(rubric) - (0.2 if fabrication else 0.0)
-    return round(max(0.0, min(1.0, score)), 3)
 
 
 def summarize(records: list[dict[str, Any]]) -> dict[str, Any]:

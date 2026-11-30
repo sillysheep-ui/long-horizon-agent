@@ -82,6 +82,8 @@ python3 -m evaluation.combined --dir results/product_eval
 
 每份报告都写 `report.json`：suite、主指标、用例数、数据版本（文件哈希）、评测器版本、逐条检查。**不同 suite 的主指标不可横向比较。**
 
+评测基础设施拆成“生成 → records → 判分 → 报告”三段，支持只生成 records、从 records 离线重判，并写 run registry（run_id/commit/数据哈希/口径版本）。见 [EVAL_ARCH.md](EVAL_ARCH.md)。
+
 ## 6. 规则手册
 
 `product/constraints/sets/v1.json`，版本 1.3.0，20 条约束，26 个算子。

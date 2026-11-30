@@ -18,11 +18,11 @@ from typing import Any
 
 from openai import AsyncOpenAI
 
-from evaluation import data_quality
+from evaluation import data_quality, eval_records, registry, scoring
 from evaluation.contract import CheckRecord, SuiteReport, dataset_version
 from evaluation.metrics import pass_metrics
 from evaluation.metrics import summarize as summarize_metrics
-from evaluation.product_checks import CONSTRAINT_SET, check_details, combined_score, combined_score_v2, summarize
+from evaluation.product_checks import CONSTRAINT_SET, check_details, summarize
 from evaluation.product_judge import judge as judge_itinerary
 from evaluation.stage_checks import evaluator_health, summarize_trajectory
 from product import static_eval
@@ -83,7 +83,7 @@ async def run_case(workflow: AgentWorkflow, store: Store, case: dict[str, Any]) 
                   if info["status"] == "judged"}
         return {"id": case["id"], "query": case["query"], "status": result.get("status"),
                 "pool": case.get("pool", "unknown"), "result": _compact(result),
-                "checks": checks, "check_details": details,
+                "raw": result, "checks": checks, "check_details": details,
                 "trajectory": trajectory, "elapsed": elapsed}
     except Exception as error:
         return {"id": case["id"], "query": case["query"], "pool": case.get("pool", "unknown"),
@@ -100,6 +100,73 @@ def judge_client_for(args: argparse.Namespace) -> tuple[AsyncOpenAI, str]:
     client = AsyncOpenAI(base_url=os.environ.get("OPENAI_BASE_URL"),
                          api_key=os.environ.get("OPENAI_API_KEY"), timeout=120)
     return client, args.judge_model or os.environ.get("JUDGE_MODEL_ID") or "deepseek-chat"
+
+
+async def grade_record(record: dict[str, Any], args: argparse.Namespace,
+                       client: AsyncOpenAI, judge_model: str) -> dict[str, Any]:
+    """对一条已有 raw 结果的记录做判分；生成与判分由此分离。"""
+    case = record.get("case") or {}
+    raw = record.get("raw") or {}
+    if not raw:
+        return record
+    details = check_details(case, raw)
+    record["checks"] = {name: bool(info["ok"]) for name, info in details.items()
+                        if info["status"] == "judged"}
+    record["check_details"] = details
+    record["status"] = raw.get("status") or record.get("status")
+    record["pool"] = case.get("pool", record.get("pool", "unknown"))
+    if not args.skip_judge and case.get("expect") != "needs_clarification":
+        record["judge"] = await judge_itinerary(client, judge_model, case, _compact(raw))
+        if args.judge2_model:
+            second = await judge_itinerary(client, args.judge2_model, case, _compact(raw))
+            first_rubric = record["judge"].get("rubric")
+            second_rubric = second.get("rubric")
+            record["judge"]["second_rubric"] = second_rubric
+            record["judge"]["agreement"] = (round(abs(first_rubric - second_rubric), 3)
+                                            if first_rubric is not None and second_rubric is not None else None)
+    judge = record.get("judge") or {}
+    record["score"] = scoring.combined_score(record["checks"], judge.get("rubric"),
+                                             bool(judge.get("fabrication")))
+    record["score_signal"] = scoring.combined_score_v2(record["checks"], judge.get("rubric"),
+                                                       bool(judge.get("fabrication")))
+    return record
+
+
+def register_run(kind: str, args: argparse.Namespace, cases: list[dict[str, Any]],
+                 cases_path: Path, trials: int, target: Path | None,
+                 records_path: Path | None, summary: dict[str, Any] | None = None,
+                 judge_model: str = "", parent_run_id: str = "") -> dict[str, Any]:
+    """写一行运行登记；失败不影响主流程。"""
+    try:
+        commit, dirty = eval_records.git_version()
+        entry = registry.append(
+            args.registry or registry.DEFAULT_PATH,
+            {
+                "kind": kind,
+                "parent_run_id": parent_run_id,
+                "commit": commit,
+                "dirty": dirty,
+                "dataset": str(cases_path),
+                "dataset_sha": eval_records.dataset_sha(cases_path),
+                "split": args.split,
+                "pool": args.pool or ("sandbox" if args.static else ""),
+                "static": bool(args.static),
+                "profile": args.profile,
+                "cases": len(cases),
+                "trials": trials,
+                "judge_backend": args.judge_backend,
+                "judge_model": judge_model,
+                "score_version": scoring.SCORE_VERSION,
+                "constraint_set": CONSTRAINT_SET.version,
+                "records_path": str(records_path) if records_path else "",
+                "report_path": str(target) if target else "",
+                "summary": summary or {},
+            },
+        )
+        return entry
+    except OSError as error:
+        print(f"[registry] 写入失败：{error}")
+        return {}
 
 
 def _stage_line(stages: dict[str, float] | None) -> str:
@@ -120,6 +187,7 @@ def write_report(target: Path, profile: str, summary: dict[str, Any], records: l
              f"- 可交付：{summary['deliverable']}/{summary['cases']}",
              f"- 平均耗时：{summary['latency_mean']}s",
              f"- 分段耗时：{_stage_line(summary.get('stage_latency_mean'))}",
+             f"- 打分口径：{summary.get('score_version', 'v1')}（evaluation/scoring.py）",
              f"- 随机种子：{summary.get('seed')} / 裁判模型：{summary.get('judge_model')}"
              f"（后端 {summary.get('judge_backend', 'api')}）",
              f"- 分池：沙盒 {summary.get('pools', {}).get('sandbox', 0)} 条（全过 {summary.get('pool_pass', {}).get('sandbox')}）"
@@ -225,7 +293,9 @@ def write_report(target: Path, profile: str, summary: dict[str, Any], records: l
             lines.append(f"- **{record['id']}**：裁判失败 {judge_info['error']}")
     target.mkdir(parents=True, exist_ok=True)
     (target / "report.md").write_text("\n".join(lines) + "\n")
-    (target / "records.json").write_text(json.dumps(records, ensure_ascii=False, indent=2))
+    (target / "records.json").write_text(json.dumps(
+        [{key: value for key, value in record.items() if key != "raw"} for record in records],
+        ensure_ascii=False, indent=2))
 
 
 async def main() -> None:
@@ -253,7 +323,15 @@ async def main() -> None:
                         help="静态评测：锁定沙盒快照、禁止外部检索、报告写数据指纹")
     parser.add_argument("--no-data-quality-gate", action="store_true",
                         help="静态评测时跳过快照数据质量门禁")
+    parser.add_argument("--records-only", action="store_true",
+                        help="只生成 records.jsonl，不跑裁判与报告")
+    parser.add_argument("--from-records", default="",
+                        help="从已有 records.jsonl 离线判分，不重新生成行程")
+    parser.add_argument("--records-out", default="", help="records.jsonl 输出路径")
+    parser.add_argument("--registry", default="", help="运行登记文件，默认 results/registry/runs.jsonl")
     args = parser.parse_args()
+    if args.records_only and args.from_records:
+        raise SystemExit("--records-only 与 --from-records 不能同时使用")
     random.seed(args.seed)
     if args.static:
         os.environ["STATIC_EVAL"] = "1"
@@ -304,41 +382,73 @@ async def main() -> None:
         raise SystemExit("静态数据质量门禁未通过：" + "；".join(quality_problems))
     db_path = args.db or f"/tmp/product-eval-{args.profile}.db"
     trials = max(1, int(args.trials))
-    client, judge_model = judge_client_for(args)
+    if args.skip_judge:
+        client, judge_model = None, "skipped"
+    else:
+        client, judge_model = judge_client_for(args)
 
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    target = Path(args.out or f"results/product_eval/{stamp}-{args.profile}")
     records: list[dict[str, Any]] = []
+    all_records: list[dict[str, Any]] = []
     per_case_trials: dict[str, list[bool]] = {case["id"]: [] for case in cases}
-    for trial in range(trials):
-        trial_db = db_path if trial == 0 else db_path.replace(".db", f"-t{trial}.db")
-        Path(trial_db).unlink(missing_ok=True)
-        if trial:
-            random.seed(args.seed + trial)
-        store = Store(trial_db)
-        workflow = AgentWorkflow(store)
-        for index, case in enumerate(cases, 1):
-            record = await run_case(workflow, store, case)
-            per_case_trials[case["id"]].append(bool(record["checks"]) and all(record["checks"].values()))
-            if trial == 0:
-                if not args.skip_judge and record.get("result") and case.get("expect") != "needs_clarification":
-                    record["judge"] = await judge_itinerary(client, judge_model, case, record["result"])
-                    if args.judge2_model:
-                        second = await judge_itinerary(client, args.judge2_model, case, record["result"])
-                        first_rubric = record["judge"].get("rubric")
-                        second_rubric = second.get("rubric")
-                        record["judge"]["second_rubric"] = second_rubric
-                        record["judge"]["agreement"] = round(abs(first_rubric - second_rubric), 3) \
-                            if first_rubric is not None and second_rubric is not None else None
-                    record["score"] = combined_score(record["checks"], (record.get("judge") or {}).get("rubric"),
-                                                     bool((record.get("judge") or {}).get("fabrication")))
-                    record["score_signal"] = combined_score_v2(
-                        record["checks"], (record.get("judge") or {}).get("rubric"),
-                        bool((record.get("judge") or {}).get("fabrication")))
+    parent_run_id = ""
+    if args.from_records:
+        loaded = eval_records.read_records(args.from_records)
+        if not loaded:
+            raise SystemExit(f"records 为空：{args.from_records}")
+        for record in loaded:
+            record.setdefault("trial", 0)
+            record.setdefault("case", {"id": record.get("id")})
+            record["pool"] = (record.get("case") or {}).get("pool", record.get("pool", "unknown"))
+            ok = bool(record.get("checks")) and all(record["checks"].values())
+            per_case_trials.setdefault(str(record["id"]), []).append(ok)
+            if int(record["trial"]) == 0:
                 records.append(record)
-            print(f"[trial {trial + 1}/{trials}] [{index}/{len(cases)}] {case['id']} status={record.get('status')} "
-                  f"elapsed={record['elapsed']}s failed={[k for k, v in record['checks'].items() if not v]} "
-                  f"rubric={(record.get('judge') or {}).get('rubric')} score={record.get('score')}")
+        all_records = loaded
+        trials = max(trials, max((int(record.get("trial") or 0) for record in loaded), default=0) + 1)
+        for record in records:
+            await grade_record(record, args, client, judge_model)
+        latest = registry.latest(args.registry or registry.DEFAULT_PATH)
+        parent_run_id = str((latest or {}).get("run_id") or "")
+        print(f"[from-records] 载入 {len(loaded)} 条，其中首轮 {len(records)} 条")
+    else:
+        for trial in range(trials):
+            trial_db = db_path if trial == 0 else db_path.replace(".db", f"-t{trial}.db")
+            Path(trial_db).unlink(missing_ok=True)
+            if trial:
+                random.seed(args.seed + trial)
+            store = Store(trial_db)
+            workflow = AgentWorkflow(store)
+            for index, case in enumerate(cases, 1):
+                record = await run_case(workflow, store, case)
+                record["trial"] = trial
+                record["case"] = {key: case.get(key) for key in
+                                  ("id", "query", "days", "cities", "expect", "difficulty", "tags")}
+                record["case"]["pool"] = case.get("pool")
+                per_case_trials[case["id"]].append(bool(record["checks"]) and all(record["checks"].values()))
+                all_records.append(record)
+                if trial == 0:
+                    if not args.records_only:
+                        await grade_record(record, args, client, judge_model)
+                    records.append(record)
+                print(f"[trial {trial + 1}/{trials}] [{index}/{len(cases)}] {case['id']} status={record.get('status')} "
+                      f"elapsed={record['elapsed']}s failed={[k for k, v in record['checks'].items() if not v]} "
+                      f"rubric={(record.get('judge') or {}).get('rubric')} score={record.get('score')}")
+        if args.records_only:
+            records_path = Path(args.records_out or (target / "records.jsonl"))
+            eval_records.write_records(records_path, all_records)
+            entry = register_run("records", args, cases, cases_path, trials, target, records_path,
+                                 judge_model=judge_model)
+            print(f"records：{records_path}（{len(all_records)} 条）run_id={entry.get('run_id')}")
+            return
+
+    records_path = Path(args.from_records) if args.from_records else Path(target / "records.jsonl")
+    if not args.from_records:
+        eval_records.write_records(records_path, all_records)
 
     summary = summarize(records)
+    summary["score_version"] = scoring.SCORE_VERSION
     summary["data_quality"] = data_quality.summary(quality)
     summary["data_quality_problems"] = quality_problems
     summary["seed"] = args.seed
@@ -361,8 +471,6 @@ async def main() -> None:
     } if sandbox_cities else {}
     if args.static:
         summary["static_eval"] = static_eval.fingerprint(cases_path)
-    stamp = time.strftime("%Y%m%d-%H%M%S")
-    target = Path(args.out or f"results/product_eval/{stamp}-{args.profile}")
     health = evaluator_health(records)
     summary["evaluator"] = health
     summary["judge_backend"] = args.judge_backend
@@ -407,6 +515,12 @@ async def main() -> None:
         health=health,
     )
     report.write(target / "report.json")
+    entry = register_run(
+        "grade", args, cases, cases_path, trials, target, records_path,
+        summary={key: summary.get(key) for key in
+                 ("cases", "all_checks_passed", "deliverable", "rubric_mean", "score_mean", "score_signal_mean")},
+        judge_model=judge_model, parent_run_id=parent_run_id)
+    print(f"运行登记：{entry.get('run_id')}（{args.registry or registry.DEFAULT_PATH}）")
     print(f"统一报告：suite={report.suite} main={report.main_metric} {report.main_value} "
           f"dataset={report.dataset_version} checks={len(report.checks)}")
     print(json.dumps(summary, ensure_ascii=False))
