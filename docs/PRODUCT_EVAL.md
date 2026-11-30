@@ -139,7 +139,19 @@ python3 -m evaluation.product_eval --profile api_only --judge2-model deepseek-ch
 
 静态模式还会在检查表里给出 `判了 / 未知 / 通过率`：快照缺字段的检查记 `unknown`，不进分母；口径见 `docs/STATIC_EVAL.md`。
 
-## 当前基线（2026-11-25）
+## 当前基线（2026-11-30，v3）
+
+| 配置 | 全过 | rubric | 可交付 | 未判 | 编造提示 | 平均耗时 |
+|---|---|---|---|---|---|---|
+| test 120，模型排期，裁判 `deepseek-chat` | 104/120 | 0.834 | 80/120 | 8 | 21 | 24.25s |
+
+- 分池：`sandbox 0.951（39/41）`、`live 0.818（63/77）`；`pools = {sandbox: 41, live: 77, unknown: 2}`。
+- `checks_macro 0.867`、`checks_micro 0.985`、`hard_mean 0.985`；静态可判覆盖 0.902（`opening_hours` 全部 unknown，联网 POI 无营业时间）。
+- 失败集中项：`no_fabricated_cost 0.757`（判了 37 条，75 条 unknown）、`density 0.955`、`day_load/free_time/periods` 各 0.964、`no_overlap 0.991`。
+- 口径：v3，可交付 = 硬检查全过 + 裁判未标编造；`rubric` 只作聚合信号，不设 0.7 门槛。
+- 与 2026-11-25 基线不可直接比：这次包含用餐修复、v3 口径与不同裁判模型；可比的是同口径下再跑一次。
+
+## 上一版基线（2026-11-25）
 
 | 配置 | 全过 | rubric | 综合分 | 可交付 | 平均耗时 |
 |---|---|---|---|---|---|
