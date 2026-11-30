@@ -40,6 +40,7 @@ from product.postprocess import (
     _clean_activities,
     _declares_duration,
     _finalize_days,
+    attach_item_ids,
     budget_conflict,
     cities_fit_days,
     clean_lodging,
@@ -440,6 +441,7 @@ class AgentWorkflow:
             node_ms += sum(float(item.get("latency_ms") or 0.0) for item in repair_result.get("results", []))
             cache_hits += sum(1 for item in repair_result.get("results", []) if item.get("cache_hit"))
             verification = assess_days(days, evidence)
+        attach_item_ids(evidence)
         retrieval_ms = (time.monotonic() - retrieval_started) * 1000
         counts = {"ok": 0, "empty": 0, "failed": 0, "unavailable": 0}
         for item in evidence:
@@ -535,6 +537,8 @@ class AgentWorkflow:
                         for e in good for item in e.get("items", [])
                         if item.get("name") and item.get("coordinates")}
         evidence_by_id = {e["id"]: e for e in evidence}
+        item_ids = {(e["id"], item.get("name")): item.get("item_id")
+                    for e in good for item in e.get("items", []) if item.get("item_id")}
 
         def clean_days(obj: dict[str, Any]) -> tuple[list[dict[str, Any]], int, int]:
             """把模型原始天数清洗成最终结构；清洗后的结果才是要校验、要交付的行程。"""
@@ -555,6 +559,7 @@ class AgentWorkflow:
                     seen_titles.add(matched[1])
                     grounded_total += 1
                     matched_activities.append({**activity, "evidence_id": matched[0],
+                                               "evidence_item_id": item_ids.get((matched[0], matched[1])),
                                                "title": matched[1],
                                                "coordinates": valid_coords.get((matched[0], matched[1]))})
                 hours_for_day = day_hours(windows, day.get("day"))

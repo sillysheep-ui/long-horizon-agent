@@ -21,6 +21,17 @@ def _norm_title(text: str) -> str:
     return _TITLE_NOISE.sub("", str(text)).casefold()
 
 
+def attach_item_ids(evidence: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """给证据组里的每个地点补稳定 item_id（组 id#序号），不改组 id。"""
+    for group in evidence:
+        if not isinstance(group, dict):
+            continue
+        for index, item in enumerate(group.get("items") or []):
+            if isinstance(item, dict):
+                item.setdefault("item_id", "%s#%d" % (group.get("id") or "?", index))
+    return evidence
+
+
 def match_activity(activity: dict[str, Any], valid_names: dict[str, set]) -> tuple | None:
     """把模型给出的活动标题对回证据里的地点名；对不上返回 None。
 
