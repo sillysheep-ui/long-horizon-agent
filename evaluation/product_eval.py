@@ -92,6 +92,19 @@ async def run_case(workflow: AgentWorkflow, store: Store, case: dict[str, Any]) 
                 "error": str(error)[:300], "checks": {}, "elapsed": 0.0}
 
 
+def judge_settings(args: argparse.Namespace, spec: dict) -> tuple[str, bool, str]:
+    """解析裁判配置：CLI > spec > 环境变量 > 默认。
+
+    返回 (模型名, 是否关闭, 关闭原因)。
+    """
+    judge = (spec.get("judge") or {}) if spec else {}
+    status = str(judge.get("status") or "").lower()
+    disabled = status in {"disabled", "off", "none"}
+    model = (args.judge_model or str(judge.get("model") or "")
+             or os.environ.get("JUDGE_MODEL_ID") or "deepseek-chat")
+    return model, disabled, str(judge.get("reason") or "")
+
+
 def judge_client_for(args: argparse.Namespace) -> tuple[AsyncOpenAI, str]:
     """裁判后端：默认外部 API；local 走 LOCAL_MODEL_BASE_URL 的 OpenAI 兼容服务。"""
     if args.judge_backend == "local":
@@ -193,7 +206,7 @@ def write_report(target: Path, profile: str, summary: dict[str, Any], records: l
              f"- 分段耗时：{_stage_line(summary.get('stage_latency_mean'))}",
              f"- 打分口径：{summary.get('score_version', 'v1')}（evaluation/scoring.py）",
              f"- 随机种子：{summary.get('seed')} / 裁判模型：{summary.get('judge_model')}"
-             f"（后端 {summary.get('judge_backend', 'api')}）",
+             f"（后端 {summary.get('judge_backend', 'api')}，状态 {summary.get('judge_status', 'enabled')}）",
              f"- 分池：沙盒 {summary.get('pools', {}).get('sandbox', 0)} 条（全过 {summary.get('pool_pass', {}).get('sandbox')}）"
              f" / 联网 {summary.get('pools', {}).get('live', 0)} 条（全过 {summary.get('pool_pass', {}).get('live')}）",
              f"- 沙盒数据：{summary.get('sandbox_data', {}).get('tables') or '未加载'}"]
@@ -318,6 +331,8 @@ async def main() -> None:
     parser.add_argument("--split", default="all", choices=["all", "dev", "test", "holdout"])
     parser.add_argument("--judge2-model", default="", help="第二裁判模型，用于估计裁判一致性")
     parser.add_argument("--judge-model", default="", help="覆盖 JUDGE_MODEL_ID")
+    parser.add_argument("--force-judge", action="store_true",
+                        help="spec 关闭裁判时仍强制运行")
     parser.add_argument("--judge-backend", default="api", choices=["api", "local"],
                         help="裁判后端：api 用外部模型，local 用 LOCAL_MODEL_BASE_URL")
     parser.add_argument("--seed", type=int, default=0, help="随机种子，写入报告便于复现")
@@ -392,10 +407,14 @@ async def main() -> None:
         raise SystemExit("静态数据质量门禁未通过：" + "；".join(quality_problems))
     db_path = args.db or f"/tmp/product-eval-{args.profile}.db"
     trials = max(1, int(args.trials))
-    if args.skip_judge:
+    judge_model, judge_disabled, judge_reason = judge_settings(args, spec)
+    if args.skip_judge or (judge_disabled and not args.force_judge):
         client, judge_model = None, "skipped"
+        judge_status = "disabled"
     else:
+        args.judge_model = judge_model
         client, judge_model = judge_client_for(args)
+        judge_status = "enabled"
 
     stamp = time.strftime("%Y%m%d-%H%M%S")
     target = Path(args.out or f"results/product_eval/{stamp}-{args.profile}")
@@ -463,6 +482,9 @@ async def main() -> None:
     summary["data_quality_problems"] = quality_problems
     summary["seed"] = args.seed
     summary["judge_model"] = judge_model
+    summary["judge_status"] = judge_status
+    if judge_reason:
+        summary["judge_reason"] = judge_reason
     summary["constraint_set"] = CONSTRAINT_SET.version
     summary["pools"] = {pool: sum(1 for record in records if record.get("pool") == pool)
                         for pool in ("sandbox", "live", "unknown")}

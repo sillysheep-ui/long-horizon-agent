@@ -81,3 +81,34 @@ def test_grade_from_records_cli(tmp_path, monkeypatch):
     assert summary["labels"]["static"] is False
     assert registry.latest(runs)["kind"] == "grade"
     assert (out / "report.md").exists()
+
+
+def test_judge_settings_spec_disabled():
+    from evaluation.product_eval import judge_settings
+
+    args = argparse.Namespace(judge_model="")
+    spec = {"judge": {"model": "deepseek-v4-flash", "status": "disabled",
+                      "reason": "回归只卡硬检查"}}
+    model, disabled, reason = judge_settings(args, spec)
+    assert model == "deepseek-v4-flash"
+    assert disabled is True
+    assert "硬检查" in reason
+
+
+def test_judge_settings_cli_overrides_spec():
+    from evaluation.product_eval import judge_settings
+
+    args = argparse.Namespace(judge_model="deepseek-chat")
+    spec = {"judge": {"model": "deepseek-v4-flash", "status": "implemented"}}
+    model, disabled, _ = judge_settings(args, spec)
+    assert model == "deepseek-chat"
+    assert disabled is False
+
+
+def test_judge_settings_spec_model_beats_env(monkeypatch):
+    from evaluation.product_eval import judge_settings
+
+    monkeypatch.setenv("JUDGE_MODEL_ID", "env-model")
+    args = argparse.Namespace(judge_model="")
+    model, _, _ = judge_settings(args, {"judge": {"model": "spec-model"}})
+    assert model == "spec-model"
