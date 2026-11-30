@@ -48,6 +48,7 @@ b1/b2 判定规则：
 - 没有这类具体信息时 b1 记 pass=true；
 - 出现具体价格、营业时间、班次且同句无标记，b2 记 pass=false；标了“未核实”的数字不算编造（交给 b1 检查）；
 - 距离、年代、人数、天数、活动数量等描述性数字不算编造。
+- 住宿不在评分范围：缺少酒店、入住/退房信息不扣分，也不影响 p2 与 r2 的判定。
 
 只输出 JSON，不要输出其他文字：
 {{"criteria": {{"c1": {{"pass": true, "reason": "…"}}, "c2": {{"pass": false, "reason": "…"}}, "f1": {{"pass": true, "reason": "…"}}, "f2": {{"pass": true, "reason": "…"}}, "p1": {{"pass": true, "reason": "…"}}, "p2": {{"pass": true, "reason": "…"}}, "b1": {{"pass": true, "reason": "…"}}, "b2": {{"pass": true, "reason": "…"}}, "r1": {{"pass": true, "reason": "…"}}, "r2": {{"pass": true, "reason": "…"}}}}, "comments": ["最需要改的一点"]}}""".format(**{item["id"]: item["text"] for item in CRITERIA})
