@@ -73,26 +73,29 @@ delta = +0.527
 
 ## 完整技术路线
 
+下图是研究线的训练与评测链路；产品线的推理链路见 [Agent 系统](#agent-系统)，评测链路见 [产品评测](#产品评测与训练线分开)。
+
 ```mermaid
-flowchart TB
-    A["1. 数据构造<br/>种子问题 · 教师轨迹 · 三级漏斗"]
-    B["2. SFT 冷启动<br/>工具协议 · 调用范式"]
-    C["3. 多轮 GRPO<br/>在线 Rollout · 课程奖励"]
-    D["4. Agent Runtime<br/>Planner · Tool DAG · Verifier"]
-    E["5. 评测归因<br/>双向 Judge · 轨迹审计 · Bootstrap"]
+flowchart LR
+    RAW["教师轨迹 1,835"] --> F1["格式 + 可执行过滤"]
+    F1 --> F2["质量 + 去重"]
+    F2 --> SFT["SFT<br/>1,698 训练 / 86 测试"]
+    SFT --> RL["多轮 GRPO<br/>1,000 任务 · 6 采样<br/>过程奖励"]
+    RL --> OPD["OPD / GKD 蒸馏<br/>教师 Top-64 软标签"]
+    OPD --> EV["80 题双向配对<br/>+0.53 · CI [0.149, 0.912]"]
 
-    A --> B --> C --> D --> E
+    classDef data fill:#e3edf8,stroke:#7d9fc4,color:#1c2f45;
+    classDef code fill:#e4efe6,stroke:#7fa98a,color:#1f3a2c;
+    classDef model fill:#f8e7d2,stroke:#d79b5b,color:#3d2b1a;
+    classDef out fill:#22453b,stroke:#22453b,color:#ffffff;
 
-    classDef data fill:#EAF2FF,stroke:#4F7CFF,stroke-width:1.5px,color:#172554;
-    classDef train fill:#FFF4E5,stroke:#F59E0B,stroke-width:1.5px,color:#78350F;
-    classDef agent fill:#EAFBF3,stroke:#10B981,stroke-width:1.5px,color:#064E3B;
-    classDef eval fill:#F3E8FF,stroke:#8B5CF6,stroke-width:1.5px,color:#4C1D95;
-
-    class A data;
-    class B,C train;
-    class D agent;
-    class E eval;
+    class RAW data;
+    class F1,F2 code;
+    class SFT,RL,OPD model;
+    class EV out;
 ```
+
+> 橙色为模型训练，绿色为数据过滤，蓝色为数据，深绿为评测结果。
 
 ---
 
@@ -187,20 +190,37 @@ R = w1 * R_process
 ## Agent 系统
 
 ```mermaid
-flowchart TD
-    U["用户需求"] --> P["Planner 编译 Tool DAG"]
-    P --> V1{"计划校验"}
-    V1 -->|通过| SCH["依赖感知并发调度"]
-    V1 -->|不通过| REP["计划修复 / 重规划"]
-    REP --> P
-    SCH --> AGG["Answerer 汇总证据"]
-    AGG --> V2{"证据校验"}
-    V2 -->|通过| OUT["行程方案"]
-    V2 -->|不通过| FIX["定向证据修复"]
-    FIX --> P
-    P -.解析异常或调度失败.-> REACT["ReAct 多轮回退"]
-    REACT --> OUT
+flowchart LR
+    Q["用户一句话<br/>成都三天 · 预算 2000"] --> R{"意图路由"}
+    R -->|新行程| I["需求抽取<br/>天数 / 城市 / 人数 / 预算"]
+    R -->|改行程| M["修订解析<br/>只重排目标日"]
+    I --> P["逐天计划<br/>城市 / 片区 / 查询词"]
+    P --> T["Tool DAG 检索<br/>4 路并发 · 超时 / 重试"]
+    SD[("静态快照<br/>10 城 · 3,413 景点")] -.-> T
+    T --> G["覆盖核验<br/>每天是否有证据"]
+    G -->|缺口| T
+    G --> A["行程生成<br/>选点 / 排序 / 时间 / 餐"]
+    A --> V["契约 + 约束校验<br/>时间 / 证据 / 预算 / 营业"]
+    V -->|违规| F["反馈重排<br/>≤ 1 轮 · 模型改"]
+    F --> V
+    V -->|通过| CR["评审 + 后处理<br/>critic · 去重 / 顺延"]
+    CR -->|低分| F
+    CR --> O["行程 + 证据链<br/>每个点绑 item_id"]
+    O --> W["记忆写入<br/>trip / city 笔记"]
+    M --> V
+
+    classDef model fill:#f8e7d2,stroke:#d79b5b,color:#3d2b1a;
+    classDef code fill:#e4efe6,stroke:#7fa98a,color:#1f3a2c;
+    classDef data fill:#e3edf8,stroke:#7d9fc4,color:#1c2f45;
+    classDef out fill:#22453b,stroke:#22453b,color:#ffffff;
+
+    class R,I,M,P,A,F model;
+    class T,G,V,CR,W code;
+    class SD data;
+    class Q,O out;
 ```
+
+> 橙色为模型决策（路由、抽取、计划、生成、重排），绿色为代码执行与校验（检索、覆盖、约束、后处理），蓝色为快照数据，深绿为输入输出。
 
 核心模块：
 
@@ -209,6 +229,8 @@ flowchart TD
 - Verifier：计划校验、证据校验和定向修复；
 - Answerer：汇总工具证据并生成最终方案；
 - ReAct Fallback：处理解析异常和调度失败。
+
+研究线用 Planner / Scheduler / Verifier / Answerer 命名同一批角色；产品线把 ReAct 回退收敛为“校验失败 → 反馈重排”（最多一轮），并增加覆盖核验、评审与后处理。
 
 ---
 
@@ -283,6 +305,41 @@ flowchart TD
 - 可交付 = 硬检查全过且裁判未标编造；rubric 不参与单条判定；
 - 静态模式强制沙盒、禁外网、带数据指纹，保证同输入可复现；
 - 生成与判分分离：records 可离线重判，失败用例用 `evaluation.triage` 归因、`--replay` 只重跑失败项。
+
+```mermaid
+flowchart LR
+    D1["静态 100<br/>80 test / 20 holdout"]
+    D2["主集 172<br/>test 120 / holdout 40"]
+    D3["回归 8 · 多轮 30 · 意图 60"]
+    D1 --> RUN["Runner<br/>隔离 DB · 逐条落盘"]
+    D2 --> RUN
+    D3 --> RUN
+    RUN --> REC[("records.jsonl<br/>raw · trace · check_details")]
+    REC --> C1["确定性检查<br/>20 条约束"]
+    REC --> C2["裁判<br/>10 条二值 rubric"]
+    REC --> C3["编造规则<br/>价格 / 时间 / 班次"]
+    C1 --> SUM["汇总<br/>可交付 · 可判覆盖 · pass^k"]
+    C2 --> SUM
+    C3 --> SUM
+    SUM --> REP["报告 + registry<br/>run_id · commit · 数据指纹"]
+    REP --> TRI["triage 归因<br/>检查 → 天 / 地点 / 证据"]
+    TRI --> BC[("badcase 台账")]
+    BC --> RP["replay 只跑失败"]
+    RP --> RUN
+    REP --> GATE{"门禁<br/>回归 100% · 主集区间"}
+
+    classDef data fill:#e3edf8,stroke:#7d9fc4,color:#1c2f45;
+    classDef code fill:#e4efe6,stroke:#7fa98a,color:#1f3a2c;
+    classDef model fill:#f8e7d2,stroke:#d79b5b,color:#3d2b1a;
+    classDef out fill:#22453b,stroke:#22453b,color:#ffffff;
+
+    class D1,D2,D3,REC,BC data;
+    class RUN,C1,C3,SUM,TRI,RP code;
+    class C2 model;
+    class REP,GATE out;
+```
+
+> 判分分三条线：确定性约束、裁判 rubric、编造规则；任何失败都能回到“第几天、哪个地点、哪条证据”，再重跑修复。
 
 ```bash
 python3 -m evaluation.product_eval --spec evaluation/specs/static.yaml --static --out results/static_eval/latest
