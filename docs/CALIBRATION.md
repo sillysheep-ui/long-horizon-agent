@@ -71,6 +71,16 @@ python3 scripts/proxy_rubric.py \
 - `evaluation/fabrication_rules.py`：代码找“未标未核实”的价格/营业时间/班次，报告里给 `fabrication_hint`；
 - `evaluation/product_judge.py`：`b1/b2` 判据写进提示词（“约/左右”不算未核实；标了未核实不算编造）。
 
+## 人工抽检（非正式，2026-12-01）
+
+项目 owner 看过裁判结论，口径一致率约 **90%**。这是方向性证据，不是正式校准：
+
+- 非盲标（可能已看到裁判倾向），且未按 50 条、双人、仲裁流程；
+- 因此不产生 kappa，不能替代“真人盲标 + kappa ≥ 0.60”；
+- 用途：确认裁判没有系统性反向（比如把合格判成不合格）。
+
+正式对外质量分仍需 `下一步（换成真人）` 的流程。
+
 ## 下一步（换成真人）
 
 1. 用 `results/calibration/20261126-50/review/annotation_sheet.md`（盲标、不含裁判分）找 2 位真人独立打 1–5 分；
