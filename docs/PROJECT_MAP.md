@@ -82,7 +82,7 @@ python3 -m evaluation.combined --dir results/product_eval
 
 每份报告都写 `report.json`：suite、主指标、用例数、数据版本（文件哈希）、评测器版本、逐条检查。**不同 suite 的主指标不可横向比较。**
 
-评测指标的定义、分母、对外/对内与外部对标见 [METRICS.md](METRICS.md)；改指标要升版本并重算基线。
+评测指标的定义、分母、对外/对内与外部对标见 [METRICS.md](METRICS.md)（v2.0 冻结）；逐条出处见 [METRICS_SURVEY.md](METRICS_SURVEY.md)；改指标要升版本并重算基线。
 
 评测基础设施拆成“生成 → records → 判分 → 报告”三段，支持只生成 records、从 records 离线重判，并写 run registry（run_id/commit/数据哈希/口径版本）。见 [EVAL_ARCH.md](EVAL_ARCH.md)。
 

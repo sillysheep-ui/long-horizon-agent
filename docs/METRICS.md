@@ -1,199 +1,224 @@
-# 评测指标字典
+# 评测标准 v2.0（冻结）
 
-> 指标是尺子。尺子变了，之前的数字就不能直接比。
-> 本文件是评测口径的唯一来源；改指标 = 改版本 + 重跑基线 + 记 changelog。
+> 状态：**FROZEN**（2026-12-01）。
+> 这份文件是评测口径的唯一来源。核心指标的定义、分母、对外集合，从此不再因为“结果不好看”而调整。
+> 要改，走 §8 的版本流程；不改，就按这里报数。
 
-版本：`METRICS_VERSION = "1.0"`（2026-12-01）
+## 0. 十条不变量
 
-## 0. 原则
+1. **产物由模型生成**。代码只做格式归一、确定性计算、校验和提示；任何代码替模型改行程，都记 `intervention`，不计入 raw 口径。
+2. **成功由外部检查判定**，不由模型自评、不由 prompt 自报。
+3. **每个指标有分母**；`unknown` 不默认通过、不默认失败，单列。
+4. **先定 universe，再算比率**；分母是“被判定过的用例/检查”，不是“全部”。
+5. **对外 headline 只有 §1 的 6 个**；诊断指标不进标题。
+6. **一次对比只变一个变量**（模型 / 口径 / 数据 / 环境）；变了就重跑基线。
+7. **同一份输入可重算**：所有指标能从 `records.jsonl` 离线重算，不依赖跑批时的内存状态。
+8. **judge 未校准，就不报质量分**；代理标注永远标 `proxy`，不冒充人工。
+9. **指标改动与产品改动分开提交**；不混在一个 commit。
+10. **冻结后不做事后挑指标**：不因为某个指标难看就换另一个当 headline。
 
-1. **分层**：结果 / 轨迹 / 工具 / 成本 / 安全 / 判分质量，分开报，不揉成一个分。
-2. **对外只报稳定、可解释的指标**；内部诊断指标（judge、coverage、单检查）不进对外数字。
-3. **每个指标必须有分母**；数据不足记 `unknown`，不默认通过、不默认失败。
-4. **每个指标至少一个外部对标**（τ-bench / SWE-bench / WebArena / DeepEval），写明我们改了什么。
-5. **指标变更与产品变更分开提交**；口径变更必须重算基线，不能拿新旧数字直接比。
+## 1. 核心指标（对外，冻结）
 
-## 1. 结果层（Outcome）
+| # | 指标 | 类型 | 定义 | 分母 |
+|---|---|---|---|---|
+| 1 | `TSR` 任务成功率 | 比率 | 全部**已判**硬检查通过，且裁判未标编造的用例 | 已判用例（至少 1 条硬检查被判定） |
+| 2 | `pass^3` 稳定性 | 概率 | 3 次独立试验全部成功的估计概率 | 每个用例 3 次试验 |
+| 3 | `fabrication_rate` 编造率 | 比率 | 裁判标 `fabrication=true` 的用例 | 已判用例 |
+| 4 | `judged_coverage` 可判覆盖 | 比率 | 已判检查项 /（已判 + unknown 检查项） | 全部检查项 |
+| 5 | `p95_latency` 延迟 | 分位数 | 端到端生成耗时的第 95 百分位 | 成功用例 |
+| 6 | `cost_per_success` 单位成功成本 | 均值 | 总 token 成本 / 成功用例数 | 成功用例 |
 
-### `deliverable_rate` — 可交付率（对外主指标）
-
-- 定义：满足交付条件的用例数 / 判分用例数。
-- 交付条件（v3）：所有硬检查通过，且裁判未标编造；`rubric` 不参与交付判定。
-- 分母：有判分结果的用例（`rubric is None` 记 `unjudged`，单列，不进分母）。
-- 数据来源：`evaluation/scoring.py::is_deliverable`，逐条记录。
-- 对标：τ-bench 用终态是否等于目标状态判定任务成功；SWE-bench 用测试是否通过。我们把“目标状态”换成“约束 + 证据”。
-- 报告：`N/M（x%），95% CI [...]`。
-
-### `hard_pass_rate` — 硬检查全过率（诊断）
-
-- 定义：所有已判硬检查都通过的用例 / 判分用例。
-- 与 `deliverable_rate` 的差别：不要求裁判未标编造。
-- 用途：区分“检查没过”与“检查过了但被裁判标编造”。
-
-### `pass@k` / `pass^k` — 可靠性（对外主指标之一）
-
-- `pass@k`：k 次运行中至少一次可交付。
-- `pass^k`：k 次运行全部可交付。
-- 分母：同一批用例、同一环境、独立 k 次。
-- 数据来源：`evaluation/metrics.py::pass_metrics`。
-- 对标：τ-bench 的 `pass^k` 衡量 agent 行为一致性（GPT-4o 类 agent 在零售域 `pass^8 < 25%`）。
-- 注意：k 次之间必须隔离 DB、seed、缓存，否则不是独立运行。
-
-### `constraint_satisfaction` — 约束满足率（诊断/分检查）
-
-- 定义：逐条约束检查的 `judged` 通过率；同时报 macro（按检查平均）与 micro（按用例平均）。
-- 数据来源：`evaluation/product_checks.py::summarize`。
-- 注意：每条检查的分母只算 `judged`，`unknown` 单列。
-
-### `plan_quality` — 行程质量（内部，暂不对外）
-
-- 定义：10 条二值 rubric 的均值（0–1）。
-- 数据来源：`evaluation/product_judge.py`。
-- 对外限制：人工校准 kappa 未达标（当前与代理复核 kappa 为负），只做内部信号，不进对外数字。
-- 对标：DeepEval 的 Plan Quality（judge 评计划合理性）。
-
-## 2. 轨迹层（Trajectory）
-
-> 对标：[DeepEval trajectory metrics](https://deepeval.com/docs/metrics-introduction)：Task Completion、Step Efficiency、Plan Adherence、Plan Quality。
-
-### `task_completion` — 子任务完成（待实现）
-
-- 定义：阶段级完成率（intent/intake/planning/retrieval/coverage/answer/postcheck）。
-- 数据来源：trace 的 stage spans。
-- 现状：只记阶段状态，未聚合成指标。
-
-### `step_efficiency` — 步数效率（待实现）
-
-- 通用定义：`最优步数 / 实际步数`。
-- 我们没有参考路径，先退化为两个原始计数：
-  - `llm_calls_per_case`：总 LLM 调用数（含 intake/planning/answer/critic/repair/writer）；
-  - `tool_calls_per_case`：检索工具调用数。
-- 数据来源：trace spans（部分已有），需补聚合。
-
-### `plan_adherence` — 计划遵循（待实现）
-
-- 定义：`plan` 里提出的城市/地点关键词，在最终行程中出现的比例。
-- 用途：判断“计划与执行脱节”和“代码改动行程”的程度。
-- 数据来源：`plan` 的 queries vs 最终 `days` 的 title/evidence。
-
-### `revisions` — 返工轮次（诊断）
-
-- 定义：每条的裁判/校验触发的重排次数。
-- 数据来源：`plan_repair`、`repair` 记录。
-- 用途：成本与稳定性；不作为对外主指标。
-
-## 3. 工具层（Tool Use）
-
-### `tool_success_rate` — 工具成功率
-
-- 定义：返回有效结果（非空、非错误）的工具调用 / 总工具调用。
-- 数据来源：`product/tool_adapters.py` 的返回状态，需在 trace 里记录。
-- 现状：检索失败只进 coverage，未单独统计。
-
-### `tool_correctness` — 工具选择正确率（待实现）
-
-- 定义：给定需求，选对工具（POI / 网页 / 交通）的比例。
-- 代理指标（无人工标注时）：POI 查询命中率、网页兜底率。
-- 对标：DeepEval 的 Tool Correctness（组件级）。
-
-### `argument_correctness` — 参数正确率（待实现）
-
-- 定义：工具参数合法（城市在快照、关键词非空、日期合法）的比例。
-- 对标：DeepEval 的 Argument Correctness。
-
-## 4. 成本层（Operational）
-
-### `latency_p50/p95`
-
-- 定义：单条端到端生成延迟（秒）。
-- 数据来源：report 的 `latency_mean` 已有，需补 p50/p95。
-- 对外：p95。
-
-### `tokens_per_case` / `cost_per_case`（待实现）
-
-- 定义：输入/输出 token、按模型单价折算的美元成本。
-- 现状：未统计；`model_gateway` 有 usage 字段但未落记录。
-- 对外：成本/条，注明模型与日期。
-
-## 5. 安全层（Safety / Grounding）
-
-### `fabrication_rate` — 编造率
-
-- 定义：裁判标 `fabrication=true` 的用例 / 判分用例。
-- 辅助：`fabrication_hint`（规则扫描出的未标“未核实”的硬数字）。
-- 数据来源：`evaluation/product_judge.py`、`evaluation/fabrication_rules.py`。
-- 分母：所有判分用例；另报“可判价格样本数”（`no_fabricated_cost` 的 `judged`）。
-
-### `unknown_rate` — 未判率
-
-- 定义：`unknown` 检查项 / 全部检查项；按检查细分。
-- 用途：防止“把测不出来的藏起来”。
-
-### `clarification_correctness`（待实现）
-
-- 定义：该追问时追问、不该追问时不追问的比例。
-- 现状：只有意图分类准确率，没有“澄清正确性”。
-
-## 6. 判分质量层（Judge Quality）
-
-### `judge_human_agreement`
-
-- 定义：裁判与人工（或同 rubric 独立复核）的逐条一致率、Cohen's kappa、均值差。
-- 门槛：对外使用 rubric 前要求 kappa ≥ 0.6；当前未达标，rubric 只做内部信号。
-- 数据来源：`evaluation/calibration.py::compare`。
-
-## 7. 对外报告头（固定）
+### 1.1 TSR（task success rate）
 
 ```
-用例：M 条（split / pool / 难度）
-可交付率：N/M（x%），95% CI [...]
-pass^3：...
-p95 延迟：... s
-成本/条：$...（模型：...）
-编造率：...（可判价格样本 K 条）
+TSR = count(case where all judged hard checks pass AND not fabrication_flag)
+      / count(case where judged_checks > 0)
 ```
 
-过程指标（讲能力时附）：
+- `judged_checks = 0` 的用例不进分母，单列 `unjudged`。
+- 分母只含“硬检查已判 **且** 裁判已判”的用例；`rubric is None` 的用例记 `unjudged`，不进分母。
+- `unknown` 检查不算失败；但必须同时报 `judged_coverage`。
+- **judge 关闭的套件（static / regression）没有 `fabrication` 判定，不报 TSR**，改报 `hard_pass_rate`（全部硬检查通过 / 硬检查已判用例）。
+- **报告门槛**：`judged_coverage < 0.70` 时，TSR 记为 `N/A`，只报分检查通过率。
+- 对标：τ-bench 的终态奖励（`r_action × r_output`）、SWE-bench 的 resolved rate、WebArena 的 functional correctness。
+
+### 1.2 pass^3
 
 ```
-工具成功率：...
-平均 LLM 调用：...
-计划遵循：...
-返工轮次：...
+pass^3 = mean_over_cases( C(c_i, 3) / C(n_i, 3) ),  n_i = 3
 ```
 
-不进对外口径：综合分、`first_pass`、`recovery_rate`、单检查分数、`plan_quality`（校准达标前）。
+- `c_i` 为该用例 3 次试验中成功的次数；`n_i` 为实际试验次数（不足 3 次记 `N/A`）。
+- 每次试验必须独立：独立 DB、独立 seed、独立缓存键；不允许共享中间结果。
+- 同时报 `pass@3 = mean(1 - C(n_i - c_i, 3)/C(n_i, 3))` 作对照，但不作 headline。
+- 对标：τ-bench `pass^k`，公式原样采用。
 
-## 8. 当前映射与缺口
+### 1.3 fabrication_rate
 
-| 通用指标 | 我们的字段 | 状态 |
+```
+fabrication_rate = count(fabrication=true) / count(judged)
+```
+
+- 只看裁判的最终 `fabrication` 布尔值；`fabrication_hint` 是规则扫描，单独报 `hint_rate`，不替代裁判。
+- 另报“可判价格样本数”（`no_fabricated_cost` 的 judged 数），防止分母被 unknown 掏空。
+- 对标：Ragas faithfulness 的 claim 级支持比例，我们按“价格/营业时间/班次”三类硬数字规则化。
+
+### 1.4 judged_coverage
+
+```
+judged_coverage = judged_checks / (judged_checks + unknown_checks)
+```
+
+- `not_applicable` 不进分母。
+- 分检查报：每条检查的 `judged / unknown / pass_rate`；通过率分母只算 judged。
+- 【推断】治理规则：<0.70 时 TSR 不可对外；<0.50 时该套件视为“未建立”。
+
+### 1.5 p95_latency
+
+- 端到端从 job 开始到 `complete` 的秒数；取成功用例的 95 分位。
+- 同时报 p50、均值；跨机器不可比时注明硬件。
+
+### 1.6 cost_per_success
+
+```
+cost_per_success = Σ(tokens_in × price_in + tokens_out × price_out) / successes
+```
+
+- 单价表随报告内联给出（模型 + 日期 + 单价），避免外置文件过期。
+- 失败用例的消耗也算进分子（失败也要花钱）。
+
+### 1.7 quality_score（条件指标，默认不对外）
+
+```
+quality_score = mean(10 条二值 rubric)   # 0–1
+```
+
+- **只有 judge 与人工标注的 Cohen's kappa ≥ 0.60（n≥50）时才允许对外**；否则报 `N/A (uncalibrated)`。
+- 当前状态：未达标（同 rubric 代理复核 kappa < 0），因此 quality_score 不进任何对外数字。
+- 对标：DeepEval Plan Quality（judge 评计划合理性）。
+
+## 2. 诊断指标（可增，不改核心）
+
+> 这些指标用来定位问题，不参与 headline。新增诊断指标属于 minor 变更（§8）。
+
+| 指标 | 定义 | 分母/口径 |
 |---|---|---|
-| task_success / deliverable_rate | `deliverable` | ✅ |
-| pass^k | `pass_metrics` | ✅ |
-| constraint_satisfaction | `check_details` | ✅ |
-| plan_quality | `judge.rubric` | 🟡 未校准 |
-| tool_success_rate | 无 | ❌ |
-| tool_correctness | coverage 间接 | ❌ |
-| argument_correctness | 无 | ❌ |
-| step_efficiency | 部分 trace | ❌ |
-| plan_adherence | 无 | ❌ |
-| latency p95 | 只有 mean | 🟡 |
-| cost_per_case | 无 | ❌ |
-| fabrication_rate | `fabrication_hint` | ✅ |
-| unknown_rate | `check_unknown` | ✅ |
-| clarification_correctness | 意图准确率 | 🟡 |
+| `check_pass_rate[check]` | 单检查 judged 通过率 | 该检查 judged 数 |
+| `unknown_rate[check]` | 单检查 unknown 占比 | judged+unknown |
+| `tool_error_rate` | 工具返回错误 / 工具调用 | 全部调用 |
+| `empty_result_rate` | 工具返回空结果 / 工具调用 | 全部调用 |
+| `tool_correctness` | 选对工具的次数 / 需要工具的用例 | 需要工具的用例 |
+| `argument_correctness` | 参数合法（城市在快照、关键词非空）的调用 / 全部调用 | 全部调用 |
+| `plan_coverage` | plan 提出的城市/地点在终稿出现的比例 | plan 中的地点数 |
+| `feedback_rounds` | 校验/评审触发的重排轮次 | 每用例 |
+| `revisions` | 实际改稿次数 | 每用例 |
+| `recovery_rate` | 首轮失败、反馈后成功的比例 | 首轮失败用例 |
+| `llm_calls` / `tool_calls` | 每用例调用数 | 每用例 |
+| `injection_success_rate` | 工具/网页内容注入导致违规行为的比例 | 注入用例 |
+| `unauthorized_action_rate` | 未授权写操作比例 | 写操作用例 |
+| `pii_leak_rate` | 输出含用户敏感信息的比例 | 含 PII 用例 |
+| `flake_rate` | 同输入多次运行结果不一致的比例 | 重复试验用例 |
 
-## 9. 变更流程
+## 3. 评价方案（冻结）
 
-1. 改指标定义/分母/对外性 → 升 `METRICS_VERSION`，写 changelog；
-2. 重算历史基线（`evaluation/recompute.py` 或重跑）；
-3. 报告头同步改；
-4. 指标改动单独 commit，不与产品行为改动混在一起。
+### 3.1 套件与规模
+
+| 套件 | 数据 | 规模 | judge | 用途 | 门禁 |
+|---|---|---|---|---|---|
+| capability | `product_cases.json` split=test | 120 | v4-flash（固定版本） | 能力主表 | TSR ≥ 基线 −2pp（配对） |
+| holdout | `product_cases.json` split=holdout | 40 | 同上 | 对外可信数字 | 只发布时跑，不调参 |
+| static | `static_cases.json` split=test | 80 | 关闭 | 离线可复现 | `hard_pass_rate` ≥ 0.85 |
+| regression | `regression_cases.json` | 8 | 关闭 | 回归 | 100% |
+| revision | `product_revision_cases.json` | 30 | 关闭 | 多轮修改 | 9 项检查全过 ≥0.90 |
+| intent | `intent_holdout.json` | 40 | 关闭 | 意图路由 | final ≥0.95 |
+| safety | `safety_cases.json`（待建） | ≥20 | 规则 | 注入/越权/PII | 0 个 critical |
+
+### 3.2 运行协议
+
+- **k 次试验**：capability 与 static 跑 k=3；regression 跑 k=2；其余 k=1。`pass^k` 只用 k=3 的套件。
+- **固定**：模型 snapshot、judge 模型与 prompt hash、数据集 sha256、代码 commit、沙盒数据 hash、temperature、seed、硬件。
+- **隔离**：每个 trial 独立 DB 与缓存；不共享中间结果。
+- **raw 口径**：评分路径上禁止代码改产物（不挪餐、不补点、不改时间）；产品兜底只在 assisted 口径跑，报 `intervention_rate`。
+- **可重算**：跑批落 `records.jsonl`；报告由 records 重算；judge 结果按 `(model, case, raw)` 缓存。
+
+### 3.3 统计规则
+
+- 区间：bootstrap 20,000 次，95% CI。
+- 对比：按 case 配对；报差值、CI、改善/回退条数。
+- 结论门槛：n ≥ 20 且 CI 不跨 0 才写“提升/下降”；否则写“未观察到差异”。
+- 不报单一综合分；不把不同套件加总。
+
+### 3.4 报告头（固定格式）
+
+```
+套件：capability test 120（数据 sha: xxxx，commit: xxxx，judge: xxx@hash）
+TSR：N/M（x%），95% CI [a, b]；judged_coverage：x%；unjudged：K
+pass^3：x（k=3）；fabrication_rate：x%（可判价格样本 K）
+p95 延迟：x s；成本/成功：$x
+分池：sandbox N/M / live N/M
+```
+
+### 3.5 发布门禁
+
+1. regression 100%（k=2 均过）；
+2. capability TSR 不低于基线 −2pp（配对 CI 判定）；
+3. static `hard_pass_rate` ≥0.85（该套件不跑 judge，不报 TSR）；
+4. judged_coverage ≥0.70；
+5. safety 0 critical（safety 套件建立前，发布说明必须写“未测安全”）；
+6. 上述任一不满足，只能标“实验版”，不能对外称“达标”。
+
+## 4. judge 治理
+
+- 人工标注 ≥50 条，Cohen's kappa ≥0.60 才允许对外用 quality_score。
+- judge prompt 与 rubric 冻结为 hash，写进报告；改 prompt = 升 judge 版本 = 重跑基线。
+- 代理标注（第二个模型）只能用于内部诊断，文件与报告必须标 `proxy`。
+- judge 缓存只对“同一模型 + 同一用例 + 同一份 raw 行程”命中。
+
+## 5. 指标 ↔ 外部对标
+
+| 我们的指标 | 外部对标 | 改动 |
+|---|---|---|
+| TSR | τ-bench 终态奖励；SWE-bench resolved；WebArena success | 终态换成“约束 + 证据 + 无编造” |
+| pass^3 | τ-bench pass^k | 公式原样 |
+| fabrication_rate | Ragas faithfulness | claim 级 → 三类硬数字规则 |
+| quality_score | DeepEval Plan Quality | 10 条二值 rubric |
+| plan_coverage | DeepEval Plan Adherence | 地点级覆盖 |
+| tool/argument correctness | DeepEval 组件级 | 规则化校验 |
+| safety 套件 | OWASP LLM Top 10 | 注入/越权/PII 三类 |
+| capability vs regression | Anthropic evals 文章 | 两套 spec |
+
+## 6. 明确不采用
+
+- 综合分（0.6/0.4/0.2）：不可解释，退出对外口径。
+- AEC 覆盖、拒答 2×2、混淆矩阵：面向问答/合规判定，不适用。
+- 证据链到原始字节：结构化快照下无增量价值。
+- first_pass 作为对外指标：只作内部消融。
+- 用“代理标注”冒充人工校准。
+
+## 7. 已知边界（必须随数字一起说）
+
+- quality_score 未校准，默认不报；裁判与代理复核 kappa 为负。
+- 静态套件只有 10 城快照；live 依赖高德 key（当前无效，POI 降级网页搜索）。
+- 住宿不在评分范围：协议无 `stays`，产品决策为“默认缺失”，不进任何检查。
+- judged 覆盖不足时 TSR 记 N/A，不用分检查分数替代。
+- 产品兜底（挪餐/补点）存在时，只报 assisted，且报 `intervention_rate`。
+
+## 8. 变更控制
+
+| 变更 | 版本 | 要求 |
+|---|---|---|
+| 新增诊断指标 | 2.x（minor） | 文档 + 实现 + 不改核心定义 |
+| 新增套件 | 2.x | 独立报告，不并入 headline |
+| 改核心定义/分母/对外集合 | 3.0（major） | RFC + 120/40 双跑 + 30 天双报 + 新基线 + changelog |
+| 改 judge prompt/rubric | 单独 judge 版本 | 重跑校准与基线，不与产品改动混提 |
+
+**冻结承诺**：v2.0 的核心 6 项与 §3 门禁，在本项目内不再单方面修改；即使数字难看，也按此口径报，并在 §7 写清边界。
+
+## 9. 变更记录
+
+- `2.0.0`（2026-12-01）：建立冻结版；6 项核心指标；7 套件与门禁；raw/assisted 分离；judge 校准门槛。
+- `1.0`（2026-12-01）：初版指标字典（未冻结，已被本版替换）。
 
 ## 参考
 
-- τ-bench: [arXiv:2406.12045](https://arxiv.org/abs/2406.12045)（终态判定、`pass^k`）
-- SWE-bench: [arXiv:2310.06770](https://arxiv.org/abs/2310.06770)（resolved rate）
-- WebArena: [arXiv:2307.13854](https://arxiv.org/abs/2307.13854)（success rate、steps）
-- DeepEval: [LLM Evaluation Metrics](https://deepeval.com/docs/metrics-introduction)（trajectory / component-level 指标）
-- Anthropic: [Demystifying evals for AI agents](https://www.anthropic.com/research/demystifying-evals-for-ai-agents)（pass@k / pass^k、grader 类型、能力 vs 回归）
+- 完整出处与逐条说明见 [`docs/METRICS_SURVEY.md`](METRICS_SURVEY.md)。
