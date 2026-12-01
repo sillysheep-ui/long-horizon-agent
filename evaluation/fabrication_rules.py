@@ -13,10 +13,7 @@ from __future__ import annotations
 
 import re
 
-UNVERIFIED_MARKERS = (
-    "未核实", "待核实", "以现场为准", "以实际为准", "以景区公告为准",
-    "供参考", "参考价", "不确定", "可能变动",
-)
+from product.constraints.ops import UNVERIFIED_MARKERS  # noqa: E402  (单一来源)
 
 PRICE_PATTERN = re.compile(r"(?:¥|￥)\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*元")
 HOURS_PATTERN = re.compile(

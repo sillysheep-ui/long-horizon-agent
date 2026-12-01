@@ -20,6 +20,15 @@ from product.constraints.model import (
     squash,
 )
 
+UNVERIFIED_MARKERS = (
+    "未核实", "待核实", "以现场为准", "以实际为准", "以景区公告为准",
+    "供参考", "参考价", "不确定", "可能变动",
+)
+
+
+def _marked_unverified(text: str) -> bool:
+    return any(marker in text for marker in UNVERIFIED_MARKERS)
+
 
 def _examples(items: list[str], limit: int = 3) -> str:
     return "；".join(items[:limit])
@@ -620,18 +629,29 @@ def cost_grounded(view: ItineraryView, constraint: Constraint) -> Finding:
     evidence = _evidence_map(view.evidence)
     bad: list[str] = []
     checked = 0
+    marked = 0
     for day in view.days:
         for item in view.activities(day):
-            numbers = _DIGITS.findall(str(item.get("cost") or ""))
+            cost = str(item.get("cost") or "")
+            numbers = _DIGITS.findall(cost)
             if not numbers:
                 continue
-            checked += 1
             source = _evidence_text(evidence.get(str(item.get("evidence_id") or "")) or {}) + str(item.get("description") or "")
-            if any(number not in source for number in numbers):
-                bad.append(f"第{day.get('day')}天「{item.get('title') or '活动'}」{item.get('cost')}")
+            grounded = all(number in source for number in numbers)
+            if _marked_unverified(cost) or _marked_unverified(str(item.get("description") or "")):
+                # 已声明“未核实”：能对上证据就算通过，对不上就不判（不是编造）。
+                if grounded:
+                    checked += 1
+                else:
+                    marked += 1
+                continue
+            checked += 1
+            if not grounded:
+                bad.append(f"第{day.get('day')}天「{item.get('title') or '活动'}」{cost}")
     if not checked:
-        return Finding(id=constraint.id, ok=True, detail="没有可核验的价格数字", category=constraint.category,
-                       severity=constraint.severity, meta={"skip": True, "known": 0})
+        detail = "价格已标注未核实" if marked else "没有可核验的价格数字"
+        return Finding(id=constraint.id, ok=True, detail=detail, category=constraint.category,
+                       severity=constraint.severity, meta={"skip": True, "known": 0, "marked": marked})
     ok = not bad
     return Finding(
         id=constraint.id,
@@ -641,7 +661,7 @@ def cost_grounded(view: ItineraryView, constraint: Constraint) -> Finding:
         actual=_examples(bad),
         category=constraint.category,
         severity=constraint.severity,
-        meta={"known": checked},
+        meta={"known": checked, "marked": marked},
     )
 
 

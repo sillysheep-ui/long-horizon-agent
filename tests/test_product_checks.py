@@ -1,6 +1,7 @@
 import unittest
 
 from evaluation.product_checks import (
+    check_details,
     check_result,
     combined_score,
     hard_pass_rate,
@@ -89,6 +90,30 @@ class CheckResultTests(unittest.TestCase):
                                         "items": [{"name": "西湖", "snippet": "门票 60 元"}]}])
         checks = check_result({"days": 1}, result)
         self.assertTrue(checks["no_fabricated_cost"])
+
+    def test_marks_unverified_cost_as_unknown(self):
+        result = make_result([make_day(1, [make_activity(cost="参考 20 元（未核实）"),
+                                          make_activity("灵隐寺", "14:00")])],
+                             evidence=[{"id": "d1-p1", "status": "ok", "items": [{"name": "西湖"}]}])
+        details = check_details({"days": 1}, result)
+        self.assertEqual(details["no_fabricated_cost"]["status"], "unknown")
+
+    def test_marks_marked_cost_grounded_as_pass(self):
+        result = make_result([make_day(1, [make_activity(cost="参考 60 元（未核实）"),
+                                          make_activity("灵隐寺", "14:00")])],
+                             evidence=[{"id": "d1-p1", "status": "ok",
+                                        "items": [{"name": "西湖", "snippet": "门票 60 元"}]}])
+        details = check_details({"days": 1}, result)
+        self.assertEqual(details["no_fabricated_cost"]["status"], "judged")
+        self.assertTrue(details["no_fabricated_cost"]["ok"])
+
+    def test_flags_unmarked_cost_when_another_is_marked(self):
+        result = make_result([make_day(1, [make_activity(cost="参考 20 元（未核实）"),
+                                          make_activity("灵隐寺", "14:00", cost="门票 60 元")])],
+                             evidence=[{"id": "d1-p1", "status": "ok", "items": [{"name": "西湖"}]}])
+        details = check_details({"days": 1}, result)
+        self.assertEqual(details["no_fabricated_cost"]["status"], "judged")
+        self.assertFalse(details["no_fabricated_cost"]["ok"])
 
     def test_flags_title_not_in_evidence(self):
         result = make_result([make_day(1, [make_activity("某个不存在的地方"), make_activity("灵隐寺", "14:00")])],
