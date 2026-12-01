@@ -47,3 +47,9 @@ results/static_eval/
 results/calibration/
 results/registry/
 results/records/
+
+results/combined/
+results/intent/
+results/revision/
+results/triage/
+results/judge_cache/

@@ -9,6 +9,7 @@
 
 import argparse
 import asyncio
+import hashlib
 import json
 import os
 import random
@@ -32,6 +33,7 @@ from product.store import Store
 from tools import sandbox as sandbox_data
 
 CASES_PATH = Path(__file__).with_name("product_cases.json")
+JUDGE_CACHE = Path("results/judge_cache")
 
 
 def _compact(result: dict[str, Any]) -> dict[str, Any]:
@@ -117,6 +119,13 @@ def judge_client_for(args: argparse.Namespace) -> tuple[AsyncOpenAI, str]:
     return client, args.judge_model or os.environ.get("JUDGE_MODEL_ID") or "deepseek-chat"
 
 
+def _judge_cache_path(model: str, case_id: str, raw: dict[str, Any]) -> Path:
+    payload = json.dumps({"model": model, "case": case_id, "raw": _compact(raw)},
+                         ensure_ascii=False, sort_keys=True)
+    digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()[:24]
+    return JUDGE_CACHE / f"{digest}.json"
+
+
 async def grade_record(record: dict[str, Any], args: argparse.Namespace,
                        client: AsyncOpenAI, judge_model: str) -> dict[str, Any]:
     """对一条已有 raw 结果的记录做判分；生成与判分由此分离。"""
@@ -132,7 +141,15 @@ async def grade_record(record: dict[str, Any], args: argparse.Namespace,
     record["pool"] = case.get("pool", record.get("pool", "unknown"))
     record["fabrication_hint"] = itinerary_claims(raw)
     if client is not None and not args.skip_judge and case.get("expect") != "needs_clarification":
-        record["judge"] = await judge_itinerary(client, judge_model, case, _compact(raw))
+        cache = None if getattr(args, "no_judge_cache", False) else _judge_cache_path(
+            judge_model, str(case.get("id") or record.get("id") or ""), raw)
+        if cache is not None and cache.exists():
+            record["judge"] = json.loads(cache.read_text(encoding="utf-8"))
+        else:
+            record["judge"] = await judge_itinerary(client, judge_model, case, _compact(raw))
+            if cache is not None:
+                cache.parent.mkdir(parents=True, exist_ok=True)
+                cache.write_text(json.dumps(record["judge"], ensure_ascii=False), encoding="utf-8")
         if args.judge2_model:
             second = await judge_itinerary(client, args.judge2_model, case, _compact(raw))
             first_rubric = record["judge"].get("rubric")
@@ -159,6 +176,9 @@ def register_run(kind: str, args: argparse.Namespace, cases: list[dict[str, Any]
             args.registry or registry.DEFAULT_PATH,
             {
                 "kind": kind,
+                "status": "completed",
+                "resumed_from": getattr(args, "resume", "") or "",
+                "replay": getattr(args, "replay", "") or "",
                 "parent_run_id": parent_run_id,
                 "commit": commit,
                 "dirty": dirty,
@@ -353,10 +373,16 @@ async def main() -> None:
     parser.add_argument("--from-records", default="",
                         help="从已有 records.jsonl 离线判分，不重新生成行程")
     parser.add_argument("--records-out", default="", help="records.jsonl 输出路径")
+    parser.add_argument("--resume", default="", help="从已有 records.jsonl 续跑，跳过已完成用例")
+    parser.add_argument("--retry-failed", action="store_true", help="配合 --resume，只重跑检查未全过的用例")
+    parser.add_argument("--replay", default="", help="读取 triage.json，只重跑其中失败用例")
+    parser.add_argument("--no-judge-cache", action="store_true", help="禁用裁判缓存")
     parser.add_argument("--registry", default="", help="运行登记文件，默认 results/registry/runs.jsonl")
     args = parser.parse_args()
     if args.records_only and args.from_records:
         raise SystemExit("--records-only 与 --from-records 不能同时使用")
+    if args.resume and args.from_records:
+        raise SystemExit("--resume 与 --from-records 不能同时使用")
     random.seed(args.seed)
     if args.static:
         os.environ["STATIC_EVAL"] = "1"
@@ -386,6 +412,12 @@ async def main() -> None:
         cases = [c for c in cases if c.get("id") in wanted]
     if args.limit:
         cases = cases[:args.limit]
+    if args.replay:
+        triage_report = json.loads(Path(args.replay).read_text(encoding="utf-8"))
+        wanted = {entry.get("case_id") for entry in triage_report.get("entries") or []}
+        cases = [case for case in cases if case.get("id") in wanted]
+        if not cases:
+            raise SystemExit("replay 里没有可跑的用例")
     sandbox_cities = sandbox_data.cities()
     for case in cases:
         cities = {sandbox_data.normalize_city(item) for item in case.get("cities") or []}
@@ -422,6 +454,31 @@ async def main() -> None:
     all_records: list[dict[str, Any]] = []
     per_case_trials: dict[str, list[bool]] = {case["id"]: [] for case in cases}
     parent_run_id = ""
+    skip_done: set[tuple[str, int]] = set()
+    if args.resume:
+        loaded = eval_records.read_records(args.resume)
+        kept: list[dict[str, Any]] = []
+        for record in loaded:
+            record.setdefault("trial", 0)
+            record.setdefault("case", {"id": record.get("id")})
+            record["pool"] = (record.get("case") or {}).get("pool", record.get("pool", "unknown"))
+            ok = bool(record.get("checks")) and all(record["checks"].values())
+            if args.retry_failed and not ok:
+                continue
+            kept.append(record)
+        wanted_ids = {str(case["id"]) for case in cases}
+        kept = [record for record in kept if str(record.get("id")) in wanted_ids]
+        for record in kept:
+            ok = bool(record.get("checks")) and all(record["checks"].values())
+            per_case_trials.setdefault(str(record["id"]), []).append(ok)
+            skip_done.add((str(record["id"]), int(record.get("trial") or 0)))
+        all_records = list(kept)
+        records = [record for record in kept if int(record.get("trial") or 0) == 0]
+        if kept:
+            trials = max(trials, max(int(record.get("trial") or 0) for record in kept) + 1)
+        latest = registry.latest(args.registry or registry.DEFAULT_PATH)
+        parent_run_id = str((latest or {}).get("run_id") or "")
+        print(f"[resume] 载入 {len(loaded)} 条，保留 {len(kept)} 条，跳过 {len(skip_done)} 个 (case,trial)")
     if args.from_records:
         loaded = eval_records.read_records(args.from_records)
         if not loaded:
@@ -442,6 +499,7 @@ async def main() -> None:
         parent_run_id = str((latest or {}).get("run_id") or "")
         print(f"[from-records] 载入 {len(loaded)} 条，其中首轮 {len(records)} 条")
     else:
+        live_path = Path(args.records_out or (target / "records.jsonl"))
         for trial in range(trials):
             trial_db = db_path if trial == 0 else db_path.replace(".db", f"-t{trial}.db")
             Path(trial_db).unlink(missing_ok=True)
@@ -450,6 +508,8 @@ async def main() -> None:
             store = Store(trial_db)
             workflow = AgentWorkflow(store)
             for index, case in enumerate(cases, 1):
+                if (case["id"], trial) in skip_done:
+                    continue
                 record = await run_case(workflow, store, case)
                 record["trial"] = trial
                 record["case"] = {key: case.get(key) for key in
@@ -461,6 +521,7 @@ async def main() -> None:
                     if not args.records_only:
                         await grade_record(record, args, client, judge_model)
                     records.append(record)
+                eval_records.append_record(live_path, record)
                 print(f"[trial {trial + 1}/{trials}] [{index}/{len(cases)}] {case['id']} status={record.get('status')} "
                       f"elapsed={record['elapsed']}s failed={[k for k, v in record['checks'].items() if not v]} "
                       f"rubric={(record.get('judge') or {}).get('rubric')} score={record.get('score')}")
@@ -474,7 +535,11 @@ async def main() -> None:
 
     records_path = Path(args.from_records) if args.from_records else Path(target / "records.jsonl")
     if not args.from_records:
-        eval_records.write_records(records_path, all_records)
+        deduped: dict[tuple[str, int], dict[str, Any]] = {}
+        for record in all_records:
+            key = (str(record.get("id")), int(record.get("trial") or 0))
+            deduped[key] = record
+        eval_records.write_records(records_path, list(deduped.values()))
 
     summary = summarize(records)
     summary["score_version"] = scoring.SCORE_VERSION

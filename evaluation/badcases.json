@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "bc-20261201-01",
+      "case_id": "dali-3d",
+      "check": "no_fabricated_cost",
+      "cause": "checker_ignores_marker",
+      "action": "识别“未核实/参考价”标记后不再判编造",
+      "status": "open",
+      "opened_at": "2026-12-01T14:05:40",
+      "fix_commit": "",
+      "verify_run": "",
+      "note": "",
+      "source_run": "triage-20261201"
+    },
+    {
+      "id": "bc-20261201-02",
+      "case_id": "zhuhai-3d-family-sea",
+      "check": "density",
+      "cause": "cleaned_dropped",
+      "action": "清洗丢点后按剩余证据补位，或降低该天密度下限",
+      "status": "open",
+      "opened_at": "2026-12-01T14:05:40",
+      "fix_commit": "",
+      "verify_run": "",
+      "note": "",
+      "source_run": "triage-20261201"
+    },
+    {
+      "id": "bc-20261201-03",
+      "case_id": "guangzhou-3d-food-kids",
+      "check": "no_overlap",
+      "cause": "duplicate_place",
+      "action": "同店判定改为包含/公共子串并去重",
+      "status": "open",
+      "opened_at": "2026-12-01T14:05:40",
+      "fix_commit": "",
+      "verify_run": "",
+      "note": "",
+      "source_run": "triage-20261201"
+    },
+    {
+      "id": "bc-20261201-04",
+      "case_id": "sanya-5d",
+      "check": "title_clean",
+      "cause": "web_title",
+      "action": "检索标题归一：去掉“吗/攻略/门票”等问句尾巴",
+      "status": "open",
+      "opened_at": "2026-12-01T14:05:40",
+      "fix_commit": "",
+      "verify_run": "",
+      "note": "",
+      "source_run": "triage-20261201"
+    },
+    {
+      "id": "bc-20261201-05",
+      "case_id": "yinchuan-3d-history-photo",
+      "check": "city_coverage",
+      "cause": "snapshot_missing_city",
+      "action": "intake 阶段拦截不在快照的城市或补数据",
+      "status": "open",
+      "opened_at": "2026-12-01T14:05:40",
+      "fix_commit": "",
+      "verify_run": "",
+      "note": "",
+      "source_run": "triage-20261201"
+    }
+  ]
+}

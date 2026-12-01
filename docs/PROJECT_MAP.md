@@ -84,6 +84,8 @@ python3 -m evaluation.combined --dir results/product_eval
 
 评测基础设施拆成“生成 → records → 判分 → 报告”三段，支持只生成 records、从 records 离线重判，并写 run registry（run_id/commit/数据哈希/口径版本）。见 [EVAL_ARCH.md](EVAL_ARCH.md)。
 
+失败用例可跑 `python3 -m evaluation.triage` 做归因（第几天/哪个点/哪条证据），用 `--resume/--retry-failed/--replay` 续跑，用 `evaluation/badcases.json` 记修复与验证。见 [EVAL_LOOP.md](EVAL_LOOP.md)。
+
 ## 6. 规则手册
 
 `product/constraints/sets/v1.json`，版本 1.3.0，20 条约束，26 个算子。

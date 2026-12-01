@@ -70,3 +70,15 @@ def trial_groups(records: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]
     for items in groups.values():
         items.sort(key=lambda item: int(item.get("trial") or 0))
     return groups
+
+
+def append_record(path: Path | str, record: dict[str, Any]) -> Path:
+    """逐条追加，进程被 kill 也保留已完成的部分。"""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    entry = dict(record)
+    entry["record_version"] = RECORD_VERSION
+    with target.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        handle.flush()
+    return target
