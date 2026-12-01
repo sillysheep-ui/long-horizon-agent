@@ -1,5 +1,9 @@
 # 远行：长程出行规划 Agent
 
+[![CI](https://github.com/sillysheep-ui/long-horizon-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/sillysheep-ui/long-horizon-agent/actions/workflows/ci.yml)
+[![Python](docs/images/badge-python.svg)](https://www.python.org/downloads/)
+[![License](docs/images/badge-license.svg)](LICENSE)
+
 > 一句话生成多天行程：每条事实可追溯、每条约束可校验、每次评测可复现。研究线用 SFT → GRPO → OPD 优化长程工具决策。
 
 出行规划要求模型串联天气、景点、交通、住宿、餐饮与路线等多源信息，并在工具失败或信息缺失时动态调整动作。单轮问答模型在该场景下有三类结构性缺陷：未取证先作答、过程行为无约束、推理成本刚性。本项目围绕这三点完成数据、训练、执行与评测闭环。
