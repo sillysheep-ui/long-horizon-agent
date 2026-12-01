@@ -7,12 +7,13 @@
       "check": "no_fabricated_cost",
       "cause": "checker_ignores_marker",
       "action": "识别“未核实/参考价”标记后不再判编造",
-      "status": "open",
+      "status": "fixed",
       "opened_at": "2026-12-01T14:05:40",
-      "fix_commit": "",
-      "verify_run": "",
-      "note": "",
-      "source_run": "triage-20261201"
+      "fix_commit": "910638f",
+      "verify_run": "run-20261201-142054-04992b",
+      "note": "8 条已标未核实且无来源的价格不再判编造；test120 离线重判 97→105 全过",
+      "source_run": "triage-20261201",
+      "closed_at": "2026-12-01T14:23:06"
     },
     {
       "id": "bc-20261201-02",
