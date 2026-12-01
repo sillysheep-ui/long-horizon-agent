@@ -16,6 +16,10 @@ class CleanPlaceNameTests(unittest.TestCase):
         )
         self.assertEqual(clean_place_name("九溪烟树门票价格"), "九溪烟树")
 
+    def test_strips_question_tail(self):
+        self.assertEqual(clean_place_name("三亚湾椰梦长廊需要买门票吗"), "三亚湾椰梦长廊")
+        self.assertEqual(clean_place_name("西湖好玩吗？"), "西湖")
+
     def test_keeps_plain_name(self):
         self.assertEqual(clean_place_name("青芝坞"), "青芝坞")
         self.assertEqual(clean_place_name("杭州西湖风景名胜区"), "杭州西湖风景名胜区")

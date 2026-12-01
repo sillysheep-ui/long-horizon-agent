@@ -18,6 +18,13 @@ TRAILING_WORDS = (
 )
 TRAILING_PUNCT = " ·-—~～、。!！?？:：】]"
 GENERIC_LABELS = {"定位", "地址", "位置", "电话", "营业时间", "详情", "导航"}
+# 搜索结果的提问式标题：“XX需要买门票吗”“XX好玩吗”。只裁确定性的提问尾巴，
+# 不猜测实体；裁完不足两个字符就保留原样。
+QUESTION_WORDS = (
+    "需要买门票吗", "要买门票吗", "需要门票吗", "门票多少钱", "门票价格",
+    "好玩吗", "好玩么", "值得去吗", "值得去么", "值得去嘛", "怎么样",
+    "怎么去", "在哪里", "在哪儿", "在哪", "要预约吗", "开放吗", "收费吗",
+)
 
 
 def clean_place_name(title: str) -> str:
@@ -25,6 +32,12 @@ def clean_place_name(title: str) -> str:
     text = str(title or "").strip()
     if not text:
         return ""
+    text = text.split("？")[0].split("?")[0]
+    for word in QUESTION_WORDS:
+        index = text.find(word)
+        if index > 1:
+            text = text[:index]
+            break
     text = re.sub(r"^[^\w\u4e00-\u9fff]+", "", text)
     for separator in SEPARATORS:
         if separator in text:

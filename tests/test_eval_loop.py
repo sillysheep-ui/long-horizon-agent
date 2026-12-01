@@ -72,3 +72,11 @@ def test_badcase_add_close(tmp_path):
     assert closed["status"] == "fixed" and closed["fix_commit"] == "abc123"
     assert badcases.summary(path)["by_status"] == {"fixed": 1}
     assert json.loads(path.read_text())["cases"][0]["id"] == entry["id"]
+
+
+def test_compare_reads_jsonl(tmp_path):
+    from evaluation.compare import load_records
+    path = tmp_path / "records.jsonl"
+    path.write_text('{"id": "a", "checks": {"complete": true}}\n{"id": "b", "checks": {}}\n')
+    rows = load_records(path)
+    assert [row["id"] for row in rows] == ["a", "b"]

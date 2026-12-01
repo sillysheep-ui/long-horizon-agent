@@ -128,6 +128,12 @@ def _free_slot_in_window(blocks, earliest: int, latest: int, length: int) -> int
     return None
 
 
+def _same_place(left: str, right: str) -> bool:
+    """两个标题是否指向同一地点：清洗后互相包含即可。"""
+    a, b = clean_place_name(left), clean_place_name(right)
+    return bool(a and b and (a in b or b in a))
+
+
 def resolve_meal_overlaps(days: list[dict[str, Any]]) -> int:
     """把和活动撞时间的餐挪到同餐段的空档，挪不开就删掉这一餐。
 
@@ -142,9 +148,13 @@ def resolve_meal_overlaps(days: list[dict[str, Any]]) -> int:
         if not isinstance(meals, list) or not meals:
             continue
         blocks = []
+        activity_titles = []
         for activity in day.get("activities") or []:
             if not isinstance(activity, dict):
                 continue
+            title = str(activity.get("title") or "")
+            if title:
+                activity_titles.append(title)
             start = _minutes_of(str(activity.get("start") or ""))
             blocks.append((start, start + _duration_minutes(activity.get("duration"))))
         kept = []
@@ -156,6 +166,10 @@ def resolve_meal_overlaps(days: list[dict[str, Any]]) -> int:
             if title and title in seen:
                 changed += 1
                 continue
+            if title and activity_titles and any(_same_place(title, name) for name in activity_titles):
+                # 早茶/餐厅与当天活动是同一地点：这是重复条目，不是两件事。
+                changed += 1
+                continue
             if title:
                 seen.add(title)
             start = _minutes_of(str(meal.get("start") or ""))
@@ -165,7 +179,8 @@ def resolve_meal_overlaps(days: list[dict[str, Any]]) -> int:
                 continue
             window = _meal_window(start)
             if window is None:
-                kept.append(meal)
+                # 早餐/夜宵没有可挪的餐段；撞上活动只能删，留着就是时间冲突。
+                changed += 1
                 continue
             slot = _free_slot_in_window(blocks, max(start, window[0]), window[1], length)
             if slot is None:

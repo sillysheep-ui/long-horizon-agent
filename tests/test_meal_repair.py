@@ -57,3 +57,20 @@ def test_lunch_never_moves_into_dinner_window():
     days = [day_with([activity("11:30", "3 小时")], [meal("12:30")])]
     assert resolve_meal_overlaps(days) == 1
     assert "meals" not in days[0]
+
+
+def test_drops_breakfast_duplicate_of_activity():
+    days = [day_with([{"title": "点都德早茶", "start": "09:00", "duration": "2 小时",
+                       "evidence_id": "d1-p1"}],
+                     [{"type": "breakfast", "title": "广州点都德", "start": "09:00",
+                       "duration": "1 小时", "evidence_id": "d1-p1"}])]
+    assert resolve_meal_overlaps(days) == 1
+    assert "meals" not in days[0]
+
+
+def test_drops_breakfast_overlapping_activity():
+    days = [day_with([activity("09:00", "2 小时")],
+                     [{"type": "breakfast", "title": "街角咖啡", "start": "09:30",
+                       "duration": "1 小时", "evidence_id": "d1-p2"}])]
+    assert resolve_meal_overlaps(days) == 1
+    assert "meals" not in days[0]

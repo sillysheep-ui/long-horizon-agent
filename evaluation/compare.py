@@ -10,11 +10,19 @@ from typing import Any
 
 
 def load_records(path: str | Path) -> list[dict[str, Any]]:
-    """读取 records.json，或目录下的 records.json。"""
+    """读取 records.json / records.jsonl，或目录下的 records.json。"""
     target = Path(path)
     if target.is_dir():
-        target = target / "records.json"
-    return json.loads(target.read_text(encoding="utf-8"))
+        for name in ("records.json", "records.jsonl"):
+            if (target / name).exists():
+                target = target / name
+                break
+        else:
+            target = target / "records.json"
+    text = target.read_text(encoding="utf-8")
+    if text.lstrip().startswith("["):
+        return json.loads(text)
+    return [json.loads(line) for line in text.splitlines() if line.strip()]
 
 
 def _metric_value(record: dict[str, Any], metric: str) -> Any:
