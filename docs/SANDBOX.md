@@ -52,6 +52,7 @@ python3 -m evaluation.product_eval --spec evaluation/specs/travel_plan.yaml \
 | 关键词打分 | 已完成 | 名称包含、2-gram 覆盖率、菜系/推荐菜 |
 | 用例分池 `--pool` | 已完成 | sandbox / live / unknown 三池分开跑 |
 | 数据版本 | 已完成 | `data/sandbox/META.json`：来源、下载时间、行数、sha256 |
+| 静态评测入口 | 已完成 | `--static` 强制沙盒、禁外网、带指纹；见 `docs/STATIC_EVAL.md` |
 | 空价格/占位营业时间 | 未做 | `00:00–24:00` 暂按全天营业处理 |
 | human1000 真人表达 | 未做 | 可作为下一批用例来源 |
 

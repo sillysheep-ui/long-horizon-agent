@@ -21,6 +21,7 @@
 - [快速开始](#快速开始)
 - [仓库结构](#仓库结构)
 - [当前边界](#当前边界)
+- [文档索引](docs/README.md)
 
 ---
 
@@ -388,7 +389,7 @@ python3 -m evaluation.triage results/static_eval/latest/records.jsonl
 
 - 启动方式、会话接口与模型路由：`product/README.md`
 - 行程质量评测（172 条固定场景：test 120 / holdout 40 / dev 12；另有 100 条静态沙盒套件）：`docs/PRODUCT_EVAL.md`、`docs/STATIC_EVAL.md`
-- 完整评测规划（数据集、指标、可信度、节奏与门禁）：`docs/EVAL_PLAN.md`
+- 评测标准（冻结指标与口径）：`docs/METRICS.md`；全量结果：`docs/EVAL_MATRIX.md`；全部文档：`docs/README.md`
 - Docker 部署：`docs/DEPLOY.md`（`docker compose up -d --build`）
 
 ```bash

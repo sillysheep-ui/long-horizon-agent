@@ -116,11 +116,12 @@ python3 -m evaluation.combined --dir results/product_eval
 
 ## 9. 从哪读起
 
-1. `docs/PROJECT_MAP.md`（本文）
-2. `docs/ARCHITECTURE.md` / `docs/AGENT_DESIGN.md`
-3. `product/workflow.py` 的 `AgentWorkflow.run`
-4. `product/constraints/sets/v1.json` 与 `docs/CONSTRAINTS.md`
-5. `docs/PRODUCT_EVAL.md` / `docs/EVAL_PLAN.md` / `docs/EVAL_SPEC.md`
+1. `docs/README.md`（文档索引）
+2. `docs/PROJECT_MAP.md`（本文）
+3. `docs/ARCHITECTURE_REVIEW.md` / `docs/EVAL_ARCH_V2.md`
+4. `product/workflow.py` 的 `AgentWorkflow.run`
+5. `product/constraints/sets/v1.json` 与 `docs/CONSTRAINTS.md`
+6. `docs/METRICS.md` / `docs/EVAL_MATRIX.md` / `docs/EVAL_SPEC.md`
 
 ## 10. 最近里程碑
 

@@ -139,7 +139,7 @@ python3 -m evaluation.product_eval --profile api_only --judge2-model deepseek-ch
 
 静态模式还会在检查表里给出 `判了 / 未知 / 通过率`：快照缺字段的检查记 `unknown`，不进分母；口径见 `docs/STATIC_EVAL.md`。
 
-## 当前基线（2026-11-30，v3）
+## 当前基线（2026-11-30，v3；统一裁判后的数字见 `docs/EVAL_MATRIX.md`）
 
 | 配置 | 全过 | rubric | 可交付 | 未判 | 编造提示 | 平均耗时 |
 |---|---|---|---|---|---|---|
@@ -180,7 +180,7 @@ python3 -m evaluation.product_eval --profile api_only --judge2-model deepseek-ch
 
 ## 完整规划
 
-数据集规模、可信度保障、运行矩阵与三个月路线见 `docs/EVAL_PLAN.md`。
+数据集规模、可信度保障与运行矩阵见 `docs/METRICS.md`（冻结标准）、`docs/EVAL_ARCH_V2.md`（目标架构）；最新全量结果见 `docs/EVAL_MATRIX.md`。
 
 ## 附：多轮检查为何没有并入约束引擎
 
