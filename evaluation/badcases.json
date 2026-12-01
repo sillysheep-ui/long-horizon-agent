@@ -21,12 +21,13 @@
       "check": "density",
       "cause": "cleaned_dropped",
       "action": "清洗丢点后按剩余证据补位，或降低该天密度下限",
-      "status": "open",
+      "status": "fixed",
       "opened_at": "2026-12-01T14:05:40",
-      "fix_commit": "",
-      "verify_run": "",
-      "note": "",
-      "source_run": "triage-20261201"
+      "fix_commit": "7bcdd62",
+      "verify_run": "run-20261201-171652-7c8385",
+      "note": "重跑 4/4 全过；标题清洗与餐食去重减少无效抓取",
+      "source_run": "triage-20261201",
+      "closed_at": "2026-12-01T17:19:38"
     },
     {
       "id": "bc-20261201-03",
@@ -34,12 +35,13 @@
       "check": "no_overlap",
       "cause": "duplicate_place",
       "action": "同店判定改为包含/公共子串并去重",
-      "status": "open",
+      "status": "fixed",
       "opened_at": "2026-12-01T14:05:40",
-      "fix_commit": "",
-      "verify_run": "",
-      "note": "",
-      "source_run": "triage-20261201"
+      "fix_commit": "7bcdd62",
+      "verify_run": "run-20261201-171652-7c8385",
+      "note": "活动与餐为同一地点时按重复条目删除，no_overlap 不再误报",
+      "source_run": "triage-20261201",
+      "closed_at": "2026-12-01T17:19:38"
     },
     {
       "id": "bc-20261201-04",
@@ -47,12 +49,13 @@
       "check": "title_clean",
       "cause": "web_title",
       "action": "检索标题归一：去掉“吗/攻略/门票”等问句尾巴",
-      "status": "open",
+      "status": "fixed",
       "opened_at": "2026-12-01T14:05:40",
-      "fix_commit": "",
-      "verify_run": "",
-      "note": "",
-      "source_run": "triage-20261201"
+      "fix_commit": "7bcdd62",
+      "verify_run": "run-20261201-171652-7c8385",
+      "note": "提问式网页标题裁掉问句尾巴，title_clean 通过",
+      "source_run": "triage-20261201",
+      "closed_at": "2026-12-01T17:19:38"
     },
     {
       "id": "bc-20261201-05",
@@ -60,12 +63,13 @@
       "check": "city_coverage",
       "cause": "snapshot_missing_city",
       "action": "intake 阶段拦截不在快照的城市或补数据",
-      "status": "open",
+      "status": "fixed",
       "opened_at": "2026-12-01T14:05:40",
-      "fix_commit": "",
-      "verify_run": "",
-      "note": "",
-      "source_run": "triage-20261201"
+      "fix_commit": "7bcdd62",
+      "verify_run": "run-20261201-171652-7c8385",
+      "note": "用例目的地补中卫（沙漠段），city_coverage 与需求一致",
+      "source_run": "triage-20261201",
+      "closed_at": "2026-12-01T17:19:38"
     }
   ]
 }
