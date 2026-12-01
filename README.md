@@ -9,6 +9,7 @@
 ## 目录
 
 - [项目结论摘要](#项目结论摘要)
+- [产品评测现状](#产品评测现状2026-12-01)
 - [完整技术路线](#完整技术路线)
 - [数据构造](#数据构造)
 - [模型训练](#模型训练)
@@ -53,6 +54,20 @@ delta = +0.527
 - 多轮 GRPO 在过程奖励约束下进一步提升方案质量和工具决策；
 - 4B GRPO 在同条件 Judge 评测中超过 Qwen3-14B；
 - 提升同时来自答案质量、阶段行为和调用效率，而不是单纯增加工具调用次数。
+
+## 产品评测现状（2026-12-01）
+
+训练线的 80 题 Judge 评的是模型策略；产品线另有一套可复现的评测，评的是"一句话到行程"的完整链路。两者不可直接比较。
+
+| 套件 | 规模 | 结果 | 说明 |
+|---|---:|---|---|
+| 静态（沙盒快照、禁外网） | 80 test + 20 holdout | **72/80（90.0%）**，micro 0.988，可判覆盖 99.3%，19.9s | 裁判关闭，只看确定性约束；20 条 holdout 冻结 |
+| 回归（历史 bug） | 8 | **8/8**，13.3s | 每次改动必须先过 |
+| 主集（联网） | 120 | 97/120，可交付 44，rubric 0.741，23.3s | 裁判 `deepseek-v4-flash`；综合分 0.79，低于 0.80 门槛 |
+| 多轮修改 | 30 | 29/30 | 改天/顺延/追问 |
+| 意图路由 | 40 | 100% | 规则兜底 87.5% |
+
+对外口径只报：约束满足率、pass^3、编造率、可判覆盖率、p95 延迟、每次成功成本；rubric 未校准前不进对外数字，综合分只做内部诊断。定义见 [`docs/METRICS.md`](docs/METRICS.md)，当前边界见 [`docs/STATUS.md`](docs/STATUS.md)。
 
 ---
 
@@ -260,6 +275,23 @@ flowchart TD
 - 工具调用合理性；
 - 格式质量。
 
+
+### 产品评测（与训练线分开）
+
+- 数据集：静态 100（80 test + 20 holdout，10 城快照）、主集 172（test 120 / holdout 40 / dev 12）、回归 8、多轮 30、意图 60；
+- 判分：20 条确定性约束 + 10 条二值 rubric + 编造标记；每条检查分 `judged / unknown / not_applicable`，通过率分母只算 judged；
+- 可交付 = 硬检查全过且裁判未标编造；rubric 不参与单条判定；
+- 静态模式强制沙盒、禁外网、带数据指纹，保证同输入可复现；
+- 生成与判分分离：records 可离线重判，失败用例用 `evaluation.triage` 归因、`--replay` 只重跑失败项。
+
+```bash
+python3 -m evaluation.product_eval --spec evaluation/specs/static.yaml --static --out results/static_eval/latest
+python3 -m evaluation.product_eval --spec evaluation/specs/regression.yaml --out results/product_eval/regression
+python3 -m evaluation.triage results/static_eval/latest/records.jsonl
+```
+
+详细口径见 [`docs/STATIC_EVAL.md`](docs/STATIC_EVAL.md)、[`docs/EVAL_ARCH.md`](docs/EVAL_ARCH.md)、[`docs/EVAL_LOOP.md`](docs/EVAL_LOOP.md)。
+
 ---
 
 ## 核心结果
@@ -298,12 +330,15 @@ flowchart TD
 `product/` 与 `web/` 是同一套 Agent 的网页入口：对话式多轮、按天行程、来源与核实级别、覆盖度提示。
 
 - 启动方式、会话接口与模型路由：`product/README.md`
-- 行程质量评测（172 条固定场景：test 120 / holdout 40 / dev 12；结构检查 + 裁判打分）：`docs/PRODUCT_EVAL.md`
+- 行程质量评测（172 条固定场景：test 120 / holdout 40 / dev 12；另有 100 条静态沙盒套件）：`docs/PRODUCT_EVAL.md`、`docs/STATIC_EVAL.md`
 - 完整评测规划（数据集、指标、可信度、节奏与门禁）：`docs/EVAL_PLAN.md`
 - Docker 部署：`docs/DEPLOY.md`（`docker compose up -d --build`）
 
 ```bash
-python3 -m evaluation.product_eval --profile api_only --split test     # 单次规划质量
+python3 -m evaluation.product_eval --profile api_only --split test     # 单次规划质量（联网）
+python3 scripts/fetch_sandbox.py                                       # 下载 10 城快照
+python3 -m evaluation.product_eval --spec evaluation/specs/static.yaml --static   # 静态可复现评测
+python3 -m evaluation.product_eval --spec evaluation/specs/regression.yaml        # 历史 bug 回归
 python3 -m evaluation.revision_eval --profile api_only                  # 多轮修改
 ```
 
@@ -361,16 +396,18 @@ python3 scripts/codex_task.py --mode plan --reasoning-effort xhigh "重构评测
 ## 仓库结构
 
 ```text
+product/                    在线产品：API、流水线、约束引擎、记忆、静态模式
+web/                        对话式前端（React + Vite）
 inference/                  ReAct、Tool DAG、Verifier 与交互式对话
 prompts/                    系统提示词、数据质检与 Judge Prompt
 tools/                      11 个旅行工具
 utils/                      地图、地理计算、日志与文本工具
 data_pipeline/              轨迹蒸馏、AgentPRM、OPD 与数据清洗
-evaluation/                 LLM Judge、基线指标与 Tool DAG 基准
+evaluation/                 评测套件、records/triage/badcase、静态评测与 Judge
 training/                   AgentPRM 与 OPD 训练
 scripts/                    训练、推理和 rollout 入口
 tests/                      单元测试与无 GPU 回归
-docs/                       模块学习指南与功能说明
+docs/                       评测口径、架构复盘与模块说明
 results/original_protocol/  原协议逐题 Judge 分数与汇总
 ```
 
@@ -383,6 +420,9 @@ results/original_protocol/  原协议逐题 Judge 分数与汇总
 - 训练需要 GPU、vLLM、DeepSpeed 和 ms-swift 环境；
 - Judge 评测需要外部裁判模型服务；
 - 训练数据与模型权重不随仓库分发，复现边界见 [`docs/REPRODUCE.md`](docs/REPRODUCE.md)。
-- 结果来自 80 题双向配对评测，不代表任意线上流量分布。
+- 结果来自 80 题双向配对评测，不代表任意线上流量分布；
+- 产品评测中，静态套件只覆盖 10 城快照，主集联网池受高德 key 影响；
+- 裁判尚未与人工盲标校准（kappa 未达 0.6），rubric 不进对外数字；
+- CI 的 eval smoke 因仓库缺 `DEEPSEEK_API_KEY` secret 仍处于跳过状态。
 
 离线评测数据：[docs/SANDBOX.md](docs/SANDBOX.md)
