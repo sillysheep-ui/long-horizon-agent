@@ -131,7 +131,7 @@ async def grade_record(record: dict[str, Any], args: argparse.Namespace,
     record["status"] = raw.get("status") or record.get("status")
     record["pool"] = case.get("pool", record.get("pool", "unknown"))
     record["fabrication_hint"] = itinerary_claims(raw)
-    if not args.skip_judge and case.get("expect") != "needs_clarification":
+    if client is not None and not args.skip_judge and case.get("expect") != "needs_clarification":
         record["judge"] = await judge_itinerary(client, judge_model, case, _compact(raw))
         if args.judge2_model:
             second = await judge_itinerary(client, args.judge2_model, case, _compact(raw))

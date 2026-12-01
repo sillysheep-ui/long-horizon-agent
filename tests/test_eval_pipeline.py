@@ -112,3 +112,13 @@ def test_judge_settings_spec_model_beats_env(monkeypatch):
     args = argparse.Namespace(judge_model="")
     model, _, _ = judge_settings(args, {"judge": {"model": "spec-model"}})
     assert model == "spec-model"
+
+
+def test_disabled_judge_does_not_call_model(tmp_path):
+    """spec 关裁判时 client 为 None，判分不能抛错、也不能写 judge 失败。"""
+    args = argparse.Namespace(skip_judge=False, judge2_model="", trials=1)
+    record = _record()
+    raw = {"status": "complete", "days": [], "evidence": [], "constraints": {}}
+    record["raw"] = raw
+    out = asyncio.run(grade_record(record, args, None, "skipped"))
+    assert out.get("judge") is None or "error" not in (out.get("judge") or {})
