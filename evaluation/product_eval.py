@@ -437,7 +437,6 @@ async def main() -> None:
     quality_problems = data_quality.gate(quality, cases)
     if args.static and quality_problems and not args.no_data_quality_gate:
         raise SystemExit("静态数据质量门禁未通过：" + "；".join(quality_problems))
-    db_path = args.db or f"/tmp/product-eval-{args.profile}.db"
     trials = max(1, int(args.trials))
     judge_model, judge_disabled, judge_reason = judge_settings(args, spec)
     if args.skip_judge or (judge_disabled and not args.force_judge):
@@ -450,6 +449,8 @@ async def main() -> None:
 
     stamp = time.strftime("%Y%m%d-%H%M%S")
     target = Path(args.out or f"results/product_eval/{stamp}-{args.profile}")
+    target.mkdir(parents=True, exist_ok=True)
+    db_path = args.db or str(target / "run.db")
     records: list[dict[str, Any]] = []
     all_records: list[dict[str, Any]] = []
     per_case_trials: dict[str, list[bool]] = {case["id"]: [] for case in cases}

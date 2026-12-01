@@ -141,7 +141,7 @@ def summarize(records: list[dict[str, Any]]) -> dict[str, Any]:
         "static_unknown": unknown_cells,
         "checks_micro": round(micro, 3) if micro is not None else None,
         "checks_macro": round(sum(1 for r in records if all(r["checks"].values())) / total, 3) if total else None,
-        "all_checks_passed": sum(1 for r in records if all(r["checks"].values())),
+        "all_checks_passed": sum(1 for r in records if bool(r["checks"]) and all(r["checks"].values())),
         "hard_mean": round(sum(hard_pass_rate(r["checks"]) for r in records) / total, 3) if total else None,
         "rubric_mean": round(sum(rubrics) / len(rubrics), 3) if rubrics else None,
         "score_mean": round(sum(scores) / len(scores), 3) if scores else None,

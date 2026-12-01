@@ -36,3 +36,9 @@ def test_summarize_counts_unjudged_and_hints():
     assert summary["deliverable"] == 1
     assert summary["unjudged"] == 1
     assert summary["fabrication_hint"] == 1
+
+
+def test_empty_checks_are_not_counted_as_passed():
+    summary = summarize([{"checks": {}, "judge": {}, "elapsed": 1}])
+    assert summary["all_checks_passed"] == 0
+    assert summary["deliverable"] == 0
