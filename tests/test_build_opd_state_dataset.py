@@ -23,7 +23,7 @@ def test_build_state_dataset(tmp_path: Path) -> None:
         )
     source.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
     output = tmp_path / "out"
-    script = Path(__file__).resolve().parents[1] / "data_pipeline" / "build_opd_state_dataset.py"
+    script = Path(__file__).resolve().parents[1] / "training" / "data_pipeline" / "build_opd_state_dataset.py"
     subprocess.run(
         [sys.executable, str(script), "--input", str(source), "--output-dir", str(output), "--dev-trajectories", "1"],
         check=True,

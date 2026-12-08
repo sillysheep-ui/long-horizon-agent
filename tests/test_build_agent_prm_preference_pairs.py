@@ -1,4 +1,4 @@
-from data_pipeline.build_agent_prm_preference_pairs import to_pair
+from training.data_pipeline.build_agent_prm_preference_pairs import to_pair
 
 
 def test_pair_keeps_one_state_and_ranks_repair_above_risky_action():

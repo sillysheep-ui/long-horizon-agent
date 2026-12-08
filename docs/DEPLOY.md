@@ -58,8 +58,8 @@ brew install lima            # 或用 GitHub Release 的 lima-*-Darwin-arm64.tar
 mkdir -p ~/.lima-images
 curl -fL -o ~/.lima-images/noble-server-cloudimg-arm64.img \
   https://mirrors.tuna.tsinghua.edu.cn/ubuntu-cloud-images/noble/current/noble-server-cloudimg-arm64.img
-# 把 deploy/lima.yaml 里的 images.location 改成上面的绝对路径
-limactl start deploy/lima.yaml --name=app --tty=false
+# 把 scripts/deploy/lima.yaml 里的 images.location 改成上面的绝对路径
+limactl start scripts/deploy/lima.yaml --name=app --tty=false
 limactl shell app -- sudo docker version
 ```
 

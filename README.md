@@ -8,20 +8,30 @@
 
 出行规划要求模型串联天气、景点、交通、住宿、餐饮与路线等多源信息，并在工具失败或信息缺失时动态调整动作。单轮问答模型在该场景下有三类结构性缺陷：未取证先作答、过程行为无约束、推理成本刚性。本项目围绕这三点完成数据、训练、执行与评测闭环。
 
+## 仓库地图
+
+| 你想看 | 去哪里 |
+|---|---|
+| 产品怎么跑（一句话 → 行程） | [`product/`](product/)、[`web/`](web/) |
+| 评测怎么做（题目/判分/分诊） | [`evaluation/`](evaluation/)、[`docs/METRICS.md`](docs/METRICS.md) |
+| 训练线（SFT → GRPO → OPD） | [`training/`](training/)、[`inference/`](inference/)、[`training/data_pipeline/`](training/data_pipeline/) |
+| 全部文档 | [`docs/README.md`](docs/README.md) |
+| 复现步骤 | [`docs/REPRODUCE.md`](docs/REPRODUCE.md) |
+
+> 产品线与训练线共用工具、提示词和 Tool DAG，但评测口径分开；两套数字不可直接比较。
+
+
 ---
 
 ## 目录
 
 - [项目结论摘要](#项目结论摘要)
 - [产品评测现状](#产品评测现状2026-12-01)
-- [完整技术路线](#完整技术路线)
-- [数据构造](#数据构造)
-- [模型训练](#模型训练)
+- [训练线：数据 / 训练 / 结果](#完整技术路线)
 - [Agent 系统](#agent-系统)
 - [工具与运行时](#工具与运行时)
 - [恢复与可靠性](#恢复与可靠性)
 - [评测方法](#评测方法)
-- [核心结果](#核心结果)
 - [快速开始](#快速开始)
 - [仓库结构](#仓库结构)
 - [当前边界](#当前边界)
@@ -75,6 +85,9 @@ delta = +0.527
 对外口径只报：约束满足率、pass^3、编造率、可判覆盖率、p95 延迟、每次成功成本；rubric 未校准前不进对外数字，综合分只做内部诊断。定义见 [`docs/METRICS.md`](docs/METRICS.md)，当前边界见 [`docs/STATUS.md`](docs/STATUS.md)。
 
 ---
+
+<details>
+<summary><b>训练线：技术路线 / 数据构造 / 模型训练</b>（点击展开）</summary>
 
 ## 完整技术路线
 
@@ -189,6 +202,8 @@ R = w1 * R_process
 | LLM Judge | 与参考答案的语义一致性 |
 
 三个阶段权重会逐步从格式合规转向答案质量与语义一致性。
+
+</details>
 
 ---
 
@@ -356,6 +371,9 @@ python3 -m evaluation.triage results/static_eval/latest/records.jsonl
 
 ---
 
+<details>
+<summary><b>训练线核心结果</b>（点击展开）</summary>
+
 ## 核心结果
 
 | 对比 | 参考 | 本模型 | 增量 |
@@ -384,6 +402,8 @@ python3 -m evaluation.triage results/static_eval/latest/records.jsonl
 | 流程格式合格 | 20/20 | 20/20 | 持平 |
 
 教师模型以更少调用完成复杂任务，说明方案质量差异主要来自决策定位精度，而不是检索数量。
+
+</details>
 
 ---
 
@@ -464,9 +484,9 @@ inference/                  ReAct、Tool DAG、Verifier 与交互式对话
 prompts/                    系统提示词、数据质检与 Judge Prompt
 tools/                      11 个旅行工具
 utils/                      地图、地理计算、日志与文本工具
-data_pipeline/              轨迹蒸馏、AgentPRM、OPD 与数据清洗
+training/data_pipeline/     轨迹蒸馏、AgentPRM、OPD 与数据清洗
 evaluation/                 评测套件、records/triage/badcase、静态评测与 Judge
-training/                   AgentPRM 与 OPD 训练
+training/                   SFT / GRPO / OPD 训练，含数据构造与 notebook
 scripts/                    训练、推理和 rollout 入口
 tests/                      单元测试与无 GPU 回归
 docs/                       评测口径、架构复盘与模块说明

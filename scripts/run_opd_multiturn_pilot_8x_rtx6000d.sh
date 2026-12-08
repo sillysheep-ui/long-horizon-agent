@@ -105,7 +105,7 @@ if (( AVAILABLE_GIB < 25 )); then
   exit 1
 fi
 
-python3 -m data_pipeline.build_opd_pilot_curriculum
+python3 -m training.data_pipeline.build_opd_pilot_curriculum
 python3 -m tests.test_travel_multi_turn_scheduler
 
 export TRAVEL_AGENTIC_RL_ROOT="${PROJECT_ROOT}"

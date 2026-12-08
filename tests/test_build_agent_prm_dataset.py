@@ -1,4 +1,4 @@
-from data_pipeline.build_agent_prm_dataset import build_examples
+from training.data_pipeline.build_agent_prm_dataset import build_examples
 
 
 def test_build_examples_extracts_stepwise_state_and_actions():

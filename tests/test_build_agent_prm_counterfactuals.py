@@ -1,4 +1,4 @@
-from data_pipeline.build_agent_prm_counterfactuals import make_variant
+from training.data_pipeline.build_agent_prm_counterfactuals import make_variant
 
 
 def _example(action="continue_tool", terminal=False):

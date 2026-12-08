@@ -6,7 +6,7 @@
 #     https://mirrors.tuna.tsinghua.edu.cn/ubuntu-cloud-images/noble/current/noble-server-cloudimg-arm64.img
 #
 # 启动：
-#   limactl start deploy/lima.yaml --name=app --tty=false
+#   limactl start scripts/deploy/lima.yaml --name=app --tty=false
 #   limactl shell app -- sudo docker ps
 #
 # 之后用 `limactl shell app -- sudo docker ...` 代替本机 docker 命令。

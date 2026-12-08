@@ -1,4 +1,4 @@
-from data_pipeline.build_hard_agent_tasks import CASES, l3_task, l4_task
+from training.data_pipeline.build_hard_agent_tasks import CASES, l3_task, l4_task
 
 
 def test_hard_tasks_require_dynamic_decisions():

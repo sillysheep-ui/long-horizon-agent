@@ -24,7 +24,7 @@ long-horizon-agent
 ├─ evaluation/       质检：四套 suite + 联合报告
 ├─ inference/        研究侧：Tool DAG、Verifier、ReAct
 ├─ tools/            11 个旅行工具 + 高德/网页搜索/沙盒
-├─ training/ data_pipeline/  SFT / GRPO 与数据构造
+├─ training/               SFT / GRPO / OPD 与 data_pipeline 数据构造
 └─ docs/             设计、评测、部署、约束说明
 ```
 
@@ -46,7 +46,7 @@ python3 -m ruff check .
 
 模型档位：`api_only`（只用 DeepSeek）、`local_first`（本地 MLX 优先）、`local_only`（只走本地，失败不降级）。
 
-Docker：`Dockerfile` + `docker-compose.yml`；本机没有 Docker Desktop 时用 `deploy/lima.yaml`（见 `docs/DEPLOY.md`）。
+Docker：`Dockerfile` + `docker-compose.yml`；本机没有 Docker Desktop 时用 `scripts/deploy/lima.yaml`（见 `docs/DEPLOY.md`）。
 
 ## 4. 产品流水线
 

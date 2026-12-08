@@ -2,7 +2,7 @@ from pathlib import Path
 
 from scripts.check_examples import load_records, scan_secrets, validate_records
 
-SAMPLE = Path("examples/sft_sample.jsonl")
+SAMPLE = Path("training/examples/sft_sample.jsonl")
 
 
 def test_sample_loads_and_validates():
