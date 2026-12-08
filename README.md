@@ -27,11 +27,12 @@
 
 - [项目结论摘要](#项目结论摘要)
 - [产品评测现状](#产品评测现状2026-12-01)
-- [训练线：数据 / 训练 / 结果](#完整技术路线)
 - [Agent 系统](#agent-系统)
+- [训练线：Agentic RL](#完整技术路线)
 - [工具与运行时](#工具与运行时)
 - [恢复与可靠性](#恢复与可靠性)
 - [评测方法](#评测方法)
+- [产品化 Demo](#产品化-demo)
 - [快速开始](#快速开始)
 - [仓库结构](#仓库结构)
 - [当前边界](#当前边界)
@@ -41,34 +42,13 @@
 
 ## 项目结论摘要
 
-项目通过 SFT 冷启动建立工具调用范式，再通过多轮 GRPO 优化工具决策与方案质量。
+**产品线**：一句话到多天行程，10 个阶段；每条事实绑证据，每条硬约束可校验。静态 80 条 **72/80（90.0%）**，回归 **8/8**；主集 120 条 97/120、可交付 44。
 
-80 题双向配对 LLM Judge 结果：
+- **约束不丢**：天数、预算、同行人从原话抽出，落成 20 条声明式规则；
+- **事实有据**：地点绑 `evidence_id`，没证据记 `unknown`，不默认通过；
+- **失败可解释**：每次跑批落 `records`，失败能归因到"第几天、哪个点、哪条证据"。
 
-| 对比 | 参考 | 本模型 | 增量 |
-|---|---:|---:|---:|
-| SFT 冷启动 vs Instruct 基线 | 6.23 | 6.51 | +0.28 |
-| 多轮 GRPO vs SFT 冷启动 | 6.31 | 6.85 | +0.54 |
-| 多轮 GRPO vs Instruct 基线 | 6.12 | 6.94 | +0.82 |
-| 多轮 GRPO vs Qwen3-14B | 5.86 | 6.88 | +1.02 |
-| Gemini 第三方裁判交叉验证 | 7.80 | 8.34 | +0.54 |
-
-独立 Judge 重跑进一步验证：
-
-```text
-GRPO vs SFT = 6.781 -> 7.308
-delta = +0.527
-95% CI = [0.149, 0.912]
-```
-
-逐题结果见 [`results/original_protocol/`](results/original_protocol/README.md)。
-
-主要结论：
-
-- SFT 冷启动能够稳定工具调用协议；
-- 多轮 GRPO 在过程奖励约束下进一步提升方案质量和工具决策；
-- 4B GRPO 在同条件 Judge 评测中超过 Qwen3-14B；
-- 提升同时来自答案质量、阶段行为和调用效率，而不是单纯增加工具调用次数。
+**训练线（Agentic RL）** 紧接 Agent 之后：SFT 冷启动 → 多轮 GRPO → OPD，80 题双向配对 +0.53（95% CI [0.149, 0.912]）。
 
 ## 产品评测现状（2026-12-01）
 
@@ -86,8 +66,55 @@ delta = +0.527
 
 ---
 
+## Agent 系统
+
+```mermaid
+flowchart LR
+    Q["用户一句话<br/>成都三天 · 预算 2000"] --> R{"意图路由"}
+    R -->|新行程| I["需求抽取<br/>天数 / 城市 / 人数 / 预算"]
+    R -->|改行程| M["修订解析<br/>只重排目标日"]
+    I --> P["逐天计划<br/>城市 / 片区 / 查询词"]
+    P --> T["Tool DAG 检索<br/>4 路并发 · 超时 / 重试"]
+    SD[("静态快照<br/>10 城 · 3,413 景点")] -.-> T
+    T --> G["覆盖核验<br/>每天是否有证据"]
+    G -->|缺口| T
+    G --> A["行程生成<br/>选点 / 排序 / 时间 / 餐"]
+    A --> V["契约 + 约束校验<br/>时间 / 证据 / 预算 / 营业"]
+    V -->|违规| F["反馈重排<br/>≤ 1 轮 · 模型改"]
+    F --> V
+    V -->|通过| CR["评审 + 后处理<br/>critic · 去重 / 顺延"]
+    CR -->|低分| F
+    CR --> O["行程 + 证据链<br/>每个点绑 item_id"]
+    O --> W["记忆写入<br/>trip / city 笔记"]
+    M --> V
+
+    classDef model fill:#f8e7d2,stroke:#d79b5b,color:#3d2b1a;
+    classDef code fill:#e4efe6,stroke:#7fa98a,color:#1f3a2c;
+    classDef data fill:#e3edf8,stroke:#7d9fc4,color:#1c2f45;
+    classDef out fill:#22453b,stroke:#22453b,color:#ffffff;
+
+    class R,I,M,P,A,F model;
+    class T,G,V,CR,W code;
+    class SD data;
+    class Q,O out;
+```
+
+> 橙色为模型决策（路由、抽取、计划、生成、重排），绿色为代码执行与校验（检索、覆盖、约束、后处理），蓝色为快照数据，深绿为输入输出。
+
+核心模块：
+
+- Planner：任务拆解与 Tool DAG 生成；
+- Scheduler：依赖感知的工具并发；
+- Verifier：计划校验、证据校验和定向修复；
+- Answerer：汇总工具证据并生成最终方案；
+- ReAct Fallback：处理解析异常和调度失败。
+
+研究线用 Planner / Scheduler / Verifier / Answerer 命名同一批角色；产品线把 ReAct 回退收敛为“校验失败 → 反馈重排”（最多一轮），并增加覆盖核验、评审与后处理。
+
+---
+
 <details>
-<summary><b>训练线：技术路线 / 数据构造 / 模型训练</b>（点击展开）</summary>
+<summary><b>训练线：Agentic RL（技术路线 / 数据 / 训练 / 结果）</b>（点击展开）</summary>
 
 ## 完整技术路线
 
@@ -203,54 +230,38 @@ R = w1 * R_process
 
 三个阶段权重会逐步从格式合规转向答案质量与语义一致性。
 
-</details>
-
 ---
 
-## Agent 系统
+## 核心结果
 
-```mermaid
-flowchart LR
-    Q["用户一句话<br/>成都三天 · 预算 2000"] --> R{"意图路由"}
-    R -->|新行程| I["需求抽取<br/>天数 / 城市 / 人数 / 预算"]
-    R -->|改行程| M["修订解析<br/>只重排目标日"]
-    I --> P["逐天计划<br/>城市 / 片区 / 查询词"]
-    P --> T["Tool DAG 检索<br/>4 路并发 · 超时 / 重试"]
-    SD[("静态快照<br/>10 城 · 3,413 景点")] -.-> T
-    T --> G["覆盖核验<br/>每天是否有证据"]
-    G -->|缺口| T
-    G --> A["行程生成<br/>选点 / 排序 / 时间 / 餐"]
-    A --> V["契约 + 约束校验<br/>时间 / 证据 / 预算 / 营业"]
-    V -->|违规| F["反馈重排<br/>≤ 1 轮 · 模型改"]
-    F --> V
-    V -->|通过| CR["评审 + 后处理<br/>critic · 去重 / 顺延"]
-    CR -->|低分| F
-    CR --> O["行程 + 证据链<br/>每个点绑 item_id"]
-    O --> W["记忆写入<br/>trip / city 笔记"]
-    M --> V
+| 对比 | 参考 | 本模型 | 增量 |
+|---|---:|---:|---:|
+| SFT 冷启动 vs Instruct 基线 | 6.23 | 6.51 | +0.28 |
+| 多轮 GRPO vs SFT 冷启动 | 6.31 | 6.85 | +0.54 |
+| 多轮 GRPO vs Instruct 基线 | 6.12 | 6.94 | +0.82 |
+| 多轮 GRPO vs Qwen3-14B | 5.86 | 6.88 | +1.02 |
+| Gemini 裁判交叉验证 | 7.80 | 8.34 | +0.54 |
 
-    classDef model fill:#f8e7d2,stroke:#d79b5b,color:#3d2b1a;
-    classDef code fill:#e4efe6,stroke:#7fa98a,color:#1f3a2c;
-    classDef data fill:#e3edf8,stroke:#7d9fc4,color:#1c2f45;
-    classDef out fill:#22453b,stroke:#22453b,color:#ffffff;
+独立 Judge 重跑：
 
-    class R,I,M,P,A,F model;
-    class T,G,V,CR,W code;
-    class SD data;
-    class Q,O out;
-```
+| 对比 | 参考 | 目标 | 增量 | 95% CI |
+|---|---:|---:|---:|---:|
+| GRPO vs SFT | 6.781 | 7.308 | +0.527 | [0.149, 0.912] |
+| GRPO vs Instruct | 6.728 | 7.461 | +0.734 | [0.373, 1.090] |
+| GRPO vs Qwen3-14B | 6.796 | 7.286 | +0.489 | [0.023, 0.947] |
+| SFT vs Instruct | 6.936 | 7.103 | +0.166 | [-0.239, 0.571] |
 
-> 橙色为模型决策（路由、抽取、计划、生成、重排），绿色为代码执行与校验（检索、覆盖、约束、后处理），蓝色为快照数据，深绿为输入输出。
+### 教师准入
 
-核心模块：
+| 指标 | 4B GRPO | 14B GRPO 教师 | 变化 |
+|---|---:|---:|---:|
+| 裁判均分 | 0.315 | 0.425 | +0.110 |
+| 平均工具调用 | 10.95 | 3.20 | -71% |
+| 流程格式合格 | 20/20 | 20/20 | 持平 |
 
-- Planner：任务拆解与 Tool DAG 生成；
-- Scheduler：依赖感知的工具并发；
-- Verifier：计划校验、证据校验和定向修复；
-- Answerer：汇总工具证据并生成最终方案；
-- ReAct Fallback：处理解析异常和调度失败。
+教师模型以更少调用完成复杂任务，说明方案质量差异主要来自决策定位精度，而不是检索数量。
 
-研究线用 Planner / Scheduler / Verifier / Answerer 命名同一批角色；产品线把 ReAct 回退收敛为“校验失败 → 反馈重排”（最多一轮），并增加覆盖核验、评审与后处理。
+</details>
 
 ---
 
@@ -371,42 +382,6 @@ python3 -m evaluation.triage results/static_eval/latest/records.jsonl
 
 ---
 
-<details>
-<summary><b>训练线核心结果</b>（点击展开）</summary>
-
-## 核心结果
-
-| 对比 | 参考 | 本模型 | 增量 |
-|---|---:|---:|---:|
-| SFT 冷启动 vs Instruct 基线 | 6.23 | 6.51 | +0.28 |
-| 多轮 GRPO vs SFT 冷启动 | 6.31 | 6.85 | +0.54 |
-| 多轮 GRPO vs Instruct 基线 | 6.12 | 6.94 | +0.82 |
-| 多轮 GRPO vs Qwen3-14B | 5.86 | 6.88 | +1.02 |
-| Gemini 裁判交叉验证 | 7.80 | 8.34 | +0.54 |
-
-独立 Judge 重跑：
-
-| 对比 | 参考 | 目标 | 增量 | 95% CI |
-|---|---:|---:|---:|---:|
-| GRPO vs SFT | 6.781 | 7.308 | +0.527 | [0.149, 0.912] |
-| GRPO vs Instruct | 6.728 | 7.461 | +0.734 | [0.373, 1.090] |
-| GRPO vs Qwen3-14B | 6.796 | 7.286 | +0.489 | [0.023, 0.947] |
-| SFT vs Instruct | 6.936 | 7.103 | +0.166 | [-0.239, 0.571] |
-
-### 教师准入
-
-| 指标 | 4B GRPO | 14B GRPO 教师 | 变化 |
-|---|---:|---:|---:|
-| 裁判均分 | 0.315 | 0.425 | +0.110 |
-| 平均工具调用 | 10.95 | 3.20 | -71% |
-| 流程格式合格 | 20/20 | 20/20 | 持平 |
-
-教师模型以更少调用完成复杂任务，说明方案质量差异主要来自决策定位精度，而不是检索数量。
-
-</details>
-
----
-
 ## 产品化 Demo
 
 `product/` 与 `web/` 是同一套 Agent 的网页入口：对话式多轮、按天行程、来源与核实级别、覆盖度提示。
@@ -484,9 +459,8 @@ inference/                  ReAct、Tool DAG、Verifier 与交互式对话
 prompts/                    系统提示词、数据质检与 Judge Prompt
 tools/                      11 个旅行工具
 utils/                      地图、地理计算、日志与文本工具
-training/data_pipeline/     轨迹蒸馏、AgentPRM、OPD 与数据清洗
 evaluation/                 评测套件、records/triage/badcase、静态评测与 Judge
-training/                   SFT / GRPO / OPD 训练，含数据构造与 notebook
+training/                   SFT / GRPO / OPD 训练，含 data_pipeline、examples 与 notebook
 scripts/                    训练、推理和 rollout 入口
 tests/                      单元测试与无 GPU 回归
 docs/                       评测口径、架构复盘与模块说明
